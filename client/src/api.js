@@ -1,8 +1,10 @@
 const KEY = "zpm-token";
 const AUTO_LOGOUT = "zpm-auto-logout";
+const DEV_MODE = "zpm-dev-mode";
 
 let epoch = 0;
 const expiredListeners = new Set();
+const devModeListeners = new Set();
 
 function preferenceStore() {
   try {
@@ -13,6 +15,7 @@ function preferenceStore() {
 }
 
 export function autoLogoutEnabled() {
+  if (isDevMode()) return false;
   const store = preferenceStore();
   if (!store) return true;
   return store.getItem(AUTO_LOGOUT) !== "off";
@@ -23,6 +26,29 @@ export function setAutoLogout(enabled) {
   if (!store) return;
   if (enabled) store.removeItem(AUTO_LOGOUT);
   else store.setItem(AUTO_LOGOUT, "off");
+}
+
+export function isDevMode() {
+  const store = preferenceStore();
+  if (!store) return false;
+  return store.getItem(DEV_MODE) === "1";
+}
+
+export function setDevMode(enabled) {
+  const store = preferenceStore();
+  const next = Boolean(enabled);
+  if (store) {
+    if (next) store.setItem(DEV_MODE, "1");
+    else store.removeItem(DEV_MODE);
+  }
+  if (next) setAutoLogout(false);
+  devModeListeners.forEach((listener) => listener(next));
+  return next;
+}
+
+export function onDevModeChange(listener) {
+  devModeListeners.add(listener);
+  return () => devModeListeners.delete(listener);
 }
 
 export function quietAuthError(error) {
@@ -51,7 +77,7 @@ export function onSessionExpired(listener) {
 }
 
 function expireSession() {
-  if (!autoLogoutEnabled()) return false;
+  if (isDevMode() || !autoLogoutEnabled()) return false;
   setToken("");
   expiredListeners.forEach((listener) => listener());
   return true;
@@ -71,6 +97,7 @@ async function request(path, options = {}) {
   const sentToken = auth ? getToken() : "";
   const sentEpoch = epoch;
   if (sentToken) headers.Authorization = `Bearer ${sentToken}`;
+  if (isDevMode()) headers["X-ZPM-Dev-Mode"] = "1";
   let payload = body;
   if (payload && !(payload instanceof FormData)) {
     headers["Content-Type"] = "application/json";
@@ -112,8 +139,12 @@ export function graph(params = {}) {
   return request(query ? `/api/graph?${query}` : "/api/graph");
 }
 
-export function askProject(message, history) {
-  return request("/api/ai/chat", { method: "POST", body: { message, history } });
+export function askProject(message, history, context) {
+  return request("/api/ai/chat", { method: "POST", body: { message, history, context } });
+}
+
+export function searchProject(query) {
+  return request("/api/ai/search", { method: "POST", body: { query } });
 }
 
 export function draftMeeting(notes, { defaultOwner = false } = {}) {
@@ -129,6 +160,7 @@ export async function downloadWorkbook() {
   const sentEpoch = epoch;
   const headers = {};
   if (sentToken) headers.Authorization = `Bearer ${sentToken}`;
+  if (isDevMode()) headers["X-ZPM-Dev-Mode"] = "1";
   const response = await fetch("/api/export", { headers });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { fmt } from "../format.js";
+import { fmt, inTaskScope, taskScope } from "../format.js";
 import { PeopleSelect, Sheet, SortButton, sortRows, useSort } from "../components/ui.jsx";
 import { draftMeeting, quietAuthError, upload } from "../api.js";
 import { useAbsorb, useFocusTaskId, useProject, useRun } from "../store/hooks.js";
@@ -23,6 +23,7 @@ export default function Meetings() {
   const run = useRun();
   const absorb = useAbsorb();
   const focusTaskId = useFocusTaskId();
+  const scope = useMemo(() => taskScope(state.tasks, focusTaskId), [state.tasks, focusTaskId]);
   const [mode, setMode] = useState("archive");
   const [draft, setDraft] = useState(null);
   const [openId, setOpenId] = useState("");
@@ -133,14 +134,28 @@ export default function Meetings() {
     }),
     [state.meetings, query, meetingSort.sort],
   );
+  const scopedMeetingIds = useMemo(() => {
+    if (!scope.ids.length) return null;
+    return new Set(
+      state.meetings
+        .filter((meeting) => inTaskScope(meeting.taskId, scope.ids))
+        .map((meeting) => meeting.id),
+    );
+  }, [state.meetings, scope.ids]);
+
   const decisions = useMemo(
-    () => filterSort(state.decisions, query, decisionSort.sort, (row, key) => {
-      if (key === "date") return row.date;
-      if (key === "title") return row.source === "upload" ? row.fileName : row.title;
-      if (key === "owner") return row.ownerEmail;
-      return "";
-    }),
-    [state.decisions, query, decisionSort.sort],
+    () => filterSort(
+      state.decisions.filter((decision) => !scopedMeetingIds || !decision.meetingId || scopedMeetingIds.has(decision.meetingId)),
+      query,
+      decisionSort.sort,
+      (row, key) => {
+        if (key === "date") return row.date;
+        if (key === "title") return row.source === "upload" ? row.fileName : row.title;
+        if (key === "owner") return row.ownerEmail;
+        return "";
+      },
+    ),
+    [state.decisions, query, decisionSort.sort, scopedMeetingIds],
   );
 
   return (
@@ -156,7 +171,7 @@ export default function Meetings() {
           <button className="btn ghost" onClick={() => setMode("archive")}>Archived meetings</button>
         </div>
       </div>
-      {focusTaskId ? <p className="tag">Filtered from a task</p> : null}
+      {scope.self ? <p className="tag">Showing meetings for {scope.label}</p> : null}
 
       {mode === "new" ? (
         <div className="split">
@@ -206,7 +221,7 @@ export default function Meetings() {
         <div className="split">
           <ArchiveColumn
             title="Meeting notes"
-            rows={notes.filter((meeting) => !focusTaskId || meeting.taskId === focusTaskId)}
+            rows={notes.filter((meeting) => inTaskScope(meeting.taskId, scope.ids))}
             sort={meetingSort.sort}
             onSort={meetingSort.toggle}
             query={query}

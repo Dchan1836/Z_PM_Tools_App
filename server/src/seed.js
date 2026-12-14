@@ -629,6 +629,130 @@ export function createSeed() {
     deviceRow("c8", "Cardio Machine 8", "Complete", "Complete", ""),
   ];
 
+  tasks.forEach((item, index) => {
+    if (item.level == null || item.level < 0) item.level = 0;
+    item.parentId = null;
+    if (!item.level) return;
+    for (let i = index - 1; i >= 0; i -= 1) {
+      if ((tasks[i].level || 0) < item.level) {
+        item.parentId = tasks[i].id;
+        break;
+      }
+    }
+    if (!item.parentId) item.level = 0;
+  });
+
+  const ownerLabel = (id) => {
+    const person = users.find((item) => item.id === id);
+    return person ? `${person.firstName} ${person.lastName}` : "";
+  };
+
+  const trackers = [
+    {
+      id: "tr-printer",
+      name: "Printer Deployment",
+      kind: "flat",
+      parentId: null,
+      taskId: "t4",
+      columns: [
+        col("num", "Printer number", "text", true, 0, 1),
+        col("room", "Room", "text", true, 0, 2),
+        col("nr", "New/Replace", "text", true, 0, 3),
+        col("type", "Printer Type", "text", true, 0, 4),
+        col("configured", "Configured", "status", true, 1, 5),
+        col("configDate", "Config Date", "date", false, 0, 6),
+        col("deployed", "Deployed", "status", true, 2, 7),
+        col("comments", "Comments", "text", false, 0, 8),
+      ],
+      rows: printerRows,
+    },
+    {
+      id: "tr-bp",
+      name: "Child Tracker 1 — BP Machines",
+      kind: "flat",
+      parentId: "tr-med",
+      taskId: "t16",
+      columns: [
+        col("item", "Item", "text", true, 0, 1),
+        col("test1", "Test 1", "status", true, 1, 2),
+        col("test2", "Test 2", "status", true, 2, 3),
+        col("test3", "Test 3", "status", true, 3, 4),
+      ],
+      rows: bpRows,
+    },
+    {
+      id: "tr-cardio",
+      name: "Child Tracker 2 — Cardio Machines",
+      kind: "flat",
+      parentId: "tr-med",
+      taskId: "t16",
+      columns: [
+        col("item", "Item", "text", true, 0, 1),
+        col("test1", "Test 1", "status", true, 1, 2),
+        col("test2", "Test 2", "status", true, 2, 3),
+        col("test3", "Test 3", "status", true, 3, 4),
+      ],
+      rows: cardioRows,
+    },
+    {
+      id: "tr-med",
+      name: "Tracker - Medical Devices",
+      kind: "parent",
+      parentId: null,
+      taskId: "t16",
+      columns: [
+        col("device", "Device", "text", true, 0, 1),
+        col("model", "Model", "text", true, 0, 2),
+        { ...col("test1", "Test 1", "rollup", false, 1, 3), childTrackerId: "", childColumnId: "test1" },
+        { ...col("test2", "Test 2", "rollup", false, 2, 4), childTrackerId: "", childColumnId: "test2" },
+        { ...col("test3", "Test 3", "rollup", false, 3, 5), childTrackerId: "", childColumnId: "test3" },
+      ],
+      rows: [
+        { id: "m1", childTrackerId: "tr-bp", cells: { device: "BP Machines", model: "McKesson" } },
+        { id: "m2", childTrackerId: "tr-cardio", cells: { device: "Cardio machine", model: "McKesson" } },
+      ],
+    },
+  ];
+
+  for (const root of tasks.filter((item) => !(item.level || 0))) {
+    if (root.trackerId) continue;
+    const id = `tr-plan-${root.id}`;
+    const children = tasks.filter((item) => item.parentId === root.id);
+    const source = children.length ? children : [root];
+    const columns = [
+      col(`${id}-task`, "Task", "text", true, 0, 1),
+      col(`${id}-owner`, "Owner", "text", false, 0, 2),
+      col(`${id}-start`, "Planned start", "date", false, 0, 3),
+      col(`${id}-end`, "Planned end", "date", false, 0, 4),
+      col(`${id}-status`, "Status", "status", false, 1, 5),
+      col(`${id}-depends`, "Depends on", "text", false, 0, 6),
+    ];
+    const byId = Object.fromEntries(columns.map((column) => [column.name, column.id]));
+    root.trackerId = id;
+    trackers.push({
+      id,
+      name: root.name,
+      kind: "flat",
+      parentId: null,
+      taskId: root.id,
+      columns,
+      rows: source.map((step, index) => {
+        const prior = index > 0 ? source[index - 1] : null;
+        const priorName = prior?.name || (step.predecessorId
+          ? (tasks.find((item) => item.id === step.predecessorId)?.name || "")
+          : "");
+        return row(`${id}-r${index}`, {
+          [byId.Task]: step.name || "",
+          [byId.Owner]: ownerLabel(step.ownerId),
+          [byId["Planned start"]]: step.plannedStart || "",
+          [byId["Planned end"]]: step.plannedEnd || "",
+          [byId.Status]: "",
+          [byId["Depends on"]]: priorName,
+        });
+      }),
+    });
+  }
+
   return {
     users,
     org: {
@@ -794,72 +918,7 @@ export function createSeed() {
       { id: "file-3", folderId: "f-addd", name: "floor-plan.png", created: "2026-04-05", modified: "2026-04-09" },
       { id: "file-4", folderId: "f-print", name: "printer-cutover.xlsx", created: "2026-11-17", modified: "2026-11-21" },
     ],
-    trackers: [
-      {
-        id: "tr-printer",
-        name: "Printer Deployment",
-        kind: "flat",
-        parentId: null,
-        taskId: "t4",
-        columns: [
-          col("num", "Printer number", "text", true, 0, 1),
-          col("room", "Room", "text", true, 0, 2),
-          col("nr", "New/Replace", "text", true, 0, 3),
-          col("type", "Printer Type", "text", true, 0, 4),
-          col("configured", "Configured", "status", true, 1, 5),
-          col("configDate", "Config Date", "date", false, 0, 6),
-          col("deployed", "Deployed", "status", true, 2, 7),
-          col("comments", "Comments", "text", false, 0, 8),
-        ],
-        rows: printerRows,
-      },
-      {
-        id: "tr-bp",
-        name: "Child Tracker 1 — BP Machines",
-        kind: "flat",
-        parentId: "tr-med",
-        taskId: "t16",
-        columns: [
-          col("item", "Item", "text", true, 0, 1),
-          col("test1", "Test 1", "status", true, 1, 2),
-          col("test2", "Test 2", "status", true, 2, 3),
-          col("test3", "Test 3", "status", true, 3, 4),
-        ],
-        rows: bpRows,
-      },
-      {
-        id: "tr-cardio",
-        name: "Child Tracker 2 — Cardio Machines",
-        kind: "flat",
-        parentId: "tr-med",
-        taskId: "t16",
-        columns: [
-          col("item", "Item", "text", true, 0, 1),
-          col("test1", "Test 1", "status", true, 1, 2),
-          col("test2", "Test 2", "status", true, 2, 3),
-          col("test3", "Test 3", "status", true, 3, 4),
-        ],
-        rows: cardioRows,
-      },
-      {
-        id: "tr-med",
-        name: "Tracker - Medical Devices",
-        kind: "parent",
-        parentId: null,
-        taskId: "t16",
-        columns: [
-          col("device", "Device", "text", true, 0, 1),
-          col("model", "Model", "text", true, 0, 2),
-          { ...col("test1", "Test 1", "rollup", false, 1, 3), childTrackerId: "", childColumnId: "test1" },
-          { ...col("test2", "Test 2", "rollup", false, 2, 4), childTrackerId: "", childColumnId: "test2" },
-          { ...col("test3", "Test 3", "rollup", false, 3, 5), childTrackerId: "", childColumnId: "test3" },
-        ],
-        rows: [
-          { id: "m1", childTrackerId: "tr-bp", cells: { device: "BP Machines", model: "McKesson" } },
-          { id: "m2", childTrackerId: "tr-cardio", cells: { device: "Cardio machine", model: "McKesson" } },
-        ],
-      },
-    ],
+    trackers,
     issues: [
       {
         id: "iss-1",

@@ -13,5 +13,6 @@ export const store = configureStore({
 });
 
 onSessionExpired(() => {
+  // Dev mode keeps the session alive; normal mode returns to login.
   store.dispatch(signOut({ expired: true }));
 });

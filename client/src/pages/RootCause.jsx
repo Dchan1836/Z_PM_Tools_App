@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { fmt } from "../format.js";
+import { useEffect, useMemo, useState } from "react";
+import { fmt, taskScope } from "../format.js";
 import { Sheet, SortButton, useSort } from "../components/ui.jsx";
 import { useFocusTaskId, useProject, useRun } from "../store/hooks.js";
 
@@ -7,8 +7,9 @@ export default function RootCause() {
   const state = useProject();
   const run = useRun();
   const focusTaskId = useFocusTaskId();
+  const scope = useMemo(() => taskScope(state.tasks, focusTaskId), [state.tasks, focusTaskId]);
   const levelOne = state.tasks.filter((task) => !task.level);
-  const [selectedId, setSelectedId] = useState(focusTaskId || levelOne.find((task) => task.status === "Late")?.id || levelOne[0]?.id || "");
+  const [selectedId, setSelectedId] = useState(scope.root?.id || levelOne.find((task) => task.status === "Late")?.id || levelOne[0]?.id || "");
   const selected = state.tasks.find((task) => task.id === selectedId);
   const chain = useMemo(() => selected ? causeChain(state.tasks, selected) : [], [state.tasks, selected]);
   const [note, setNote] = useState("Can you send an update on what is blocking this task?");
@@ -22,6 +23,10 @@ export default function RootCause() {
     if (key === "lateStart") return task.lateStart;
     return "";
   });
+
+  useEffect(() => {
+    if (scope.root?.id) setSelectedId(scope.root.id);
+  }, [scope.root?.id]);
 
   const span = chain.reduce((range, task) => {
     for (const value of [task.plannedStart, task.plannedEnd, task.actualStart, task.actualEnd]) {
@@ -39,6 +44,7 @@ export default function RootCause() {
           <p>Level 1 tasks are listed below. Open a late one to see the task on the chain that is driving the delay, then ask the owner for an update.</p>
         </div>
       </div>
+      {scope.self ? <p className="tag">Opened from {scope.label}{scope.root && scope.root.id !== scope.self.id ? ` — showing root ${scope.root.name}` : ""}</p> : null}
       <div className="sheet-wrap">
         <Sheet>
           <thead>

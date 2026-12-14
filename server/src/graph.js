@@ -29,7 +29,7 @@ export function graphQuery(command, ids = []) {
       err += chunk;
     });
     child.on("error", () => {
-      const error = new Error("NetworkX is not available. Install the graph tools in server/.venv.");
+      const error = new Error("Neo4j graph tools are not available. Install the graph tools in server/.venv.");
       error.status = 500;
       reject(error);
     });

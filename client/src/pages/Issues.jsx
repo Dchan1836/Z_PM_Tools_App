@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { fmt } from "../format.js";
+import { useMemo, useState } from "react";
+import { fmt, inTaskScope, taskScope } from "../format.js";
 import { PeopleSelect, Sheet, SortButton, useSort } from "../components/ui.jsx";
 import { useFocusTaskId, useProject, useRun } from "../store/hooks.js";
 
@@ -9,7 +9,8 @@ export default function Issues() {
   const state = useProject();
   const run = useRun();
   const focusTaskId = useFocusTaskId();
-  const rows = state.issues.filter((issue) => !focusTaskId || issue.taskId === focusTaskId);
+  const scope = useMemo(() => taskScope(state.tasks, focusTaskId), [state.tasks, focusTaskId]);
+  const rows = state.issues.filter((issue) => inTaskScope(issue.taskId, scope.ids));
   const [editing, setEditing] = useState(null);
   const [noteFor, setNoteFor] = useState("");
   const [note, setNote] = useState("");
@@ -34,7 +35,7 @@ export default function Issues() {
         </div>
         <button className="btn" onClick={() => setEditing({ title: "", description: "", priority: "Medium", deadline: "", ownerId: state.me.id, taskId: focusTaskId || "", status: "Open" })}>Add a risk</button>
       </div>
-      {focusTaskId ? <p className="tag">Showing items for this task</p> : null}
+      {scope.self ? <p className="tag">Showing items for {scope.label}</p> : null}
       <div className="sheet-wrap" style={{ marginTop: 10 }}>
         <Sheet>
           <thead>

@@ -86,10 +86,7 @@ function TaskRows({ tasks, go }) {
               <td>{task.status}</td>
               <td>{task.percent == null ? "" : `${Math.round(task.percent)}%`}</td>
               <td className="actions">
-                <button className="btn small" onClick={() => go("meetings", task.id)}>Meetings</button>
-                <button className="btn small orange" onClick={() => go("documents", task.id)}>Documents</button>
-                <button className="btn small yellow" onClick={() => go("trackers", task.id)}>Tracker</button>
-                <button className="btn small green" onClick={() => go("issues", task.id)}>Issues/Risks</button>
+                <button className="btn small" onClick={() => go("master", task.id)}>Open in Master</button>
               </td>
             </tr>
           ))}

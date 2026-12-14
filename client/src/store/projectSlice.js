@@ -15,6 +15,14 @@ export const signIn = createAsyncThunk("project/signIn", async ({ email, passwor
 });
 
 export const bootstrap = createAsyncThunk("project/bootstrap", async () => {
+  if (api.isDevMode()) {
+    try {
+      const data = await api.loadState();
+      return { data };
+    } catch {
+      return { data: null };
+    }
+  }
   const token = api.getToken();
   const epoch = api.sessionEpoch();
   if (!token) return { ignored: true };
@@ -67,7 +75,7 @@ const projectSlice = createSlice({
   name: "project",
   initialState: {
     data: null,
-    status: api.getToken() ? "loading" : "signedOut",
+    status: api.getToken() || api.isDevMode() ? "loading" : "signedOut",
   },
   reducers: {
     clearProject(state) {
@@ -80,6 +88,9 @@ const projectSlice = createSlice({
       .addCase(signIn.fulfilled, (state, action) => {
         state.data = action.payload;
         state.status = "ready";
+      })
+      .addCase(bootstrap.pending, (state) => {
+        if (!state.data) state.status = "loading";
       })
       .addCase(bootstrap.fulfilled, (state, action) => {
         if (action.payload?.ignored) return;

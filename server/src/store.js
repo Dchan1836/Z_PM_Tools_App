@@ -334,6 +334,8 @@ function apply(state, user, action) {
   if (type === "toggleReport") return toggleReport(state, user, action);
   if (type === "addSubtask") return addSubtask(state, user, action);
   if (type === "createWorkflow") return createWorkflow(state, user, action);
+  if (type === "createPlanTracker") return createPlanTracker(state, user, action);
+  if (type === "ensurePlanTracker") return ensurePlanTracker(state, user, action);
   if (type === "saveView") return saveView(state, user, action);
   if (type === "deleteView") return deleteView(state, user, action);
   if (type === "setPrefs") return setPrefs(state, user, action);
@@ -815,6 +817,97 @@ function createWorkflow(state, user, action) {
   reparent(state.tasks);
   touch(state);
   return { state, createdId: root.id };
+}
+
+function planTrackerColumns() {
+  return [
+    { id: uid("col"), name: "Task", dataType: "text", required: true, milestone: 0, order: 1 },
+    { id: uid("col"), name: "Owner", dataType: "text", required: false, milestone: 0, order: 2 },
+    { id: uid("col"), name: "Planned start", dataType: "date", required: false, milestone: 0, order: 3 },
+    { id: uid("col"), name: "Planned end", dataType: "date", required: false, milestone: 0, order: 4 },
+    { id: uid("col"), name: "Status", dataType: "status", required: false, milestone: 1, order: 5 },
+    { id: uid("col"), name: "Depends on", dataType: "text", required: false, milestone: 0, order: 6 },
+  ];
+}
+
+function planTrackerRows(state, columns, steps) {
+  const byId = Object.fromEntries(columns.map((column) => [column.name, column.id]));
+  return steps.map((step, index) => {
+    const prior = index > 0 ? steps[index - 1] : null;
+    return {
+      id: uid("row"),
+      cells: {
+        [byId.Task]: step.name || "",
+        [byId.Owner]: nameOf(state.users, step.ownerId),
+        [byId["Planned start"]]: step.plannedStart || "",
+        [byId["Planned end"]]: step.plannedEnd || "",
+        [byId.Status]: "",
+        [byId["Depends on"]]: prior?.name || "",
+      },
+    };
+  });
+}
+
+function workflowRootOf(state, taskId) {
+  let current = findTask(state, taskId);
+  const seen = new Set();
+  while (current.parentId && !seen.has(current.id)) {
+    seen.add(current.id);
+    const parent = state.tasks.find((task) => task.id === current.parentId);
+    if (!parent) break;
+    current = parent;
+  }
+  return current;
+}
+
+function attachPlanTrackerToRoot(state, root) {
+  const children = state.tasks.filter((task) => task.parentId === root.id);
+  const source = children.length ? children : [root];
+  const columns = planTrackerColumns();
+  const tracker = {
+    id: uid("tr"),
+    name: root.name,
+    kind: "flat",
+    parentId: null,
+    taskId: root.id,
+    columns,
+    rows: planTrackerRows(state, columns, source),
+  };
+  root.trackerId = tracker.id;
+  state.trackers.push(tracker);
+  return tracker;
+}
+
+function createPlanTracker(state, user, action) {
+  if (!can(user, "tracker")) fail("You do not have permission to create a tracker.");
+  const incoming = action.tracker || action.workflow || {};
+  const result = createWorkflow(state, user, { ...action, workflow: incoming });
+  if (result.warning) return result;
+  const root = state.tasks.find((task) => task.id === result.createdId);
+  if (!root) fail("The plan tracker could not be attached to its root task.");
+  const tracker = attachPlanTrackerToRoot(state, root);
+  touch(state);
+  return { state, createdId: tracker.id };
+}
+
+function ensurePlanTracker(state, user, action) {
+  if (!can(user, "tracker")) fail("You do not have permission to create a tracker.");
+  const taskId = action.taskId;
+  if (!taskId) fail("Pick a task to open a tracker for.");
+  const root = workflowRootOf(state, taskId);
+  if (root.trackerId) {
+    const existing = state.trackers.find((tracker) => tracker.id === root.trackerId);
+    if (existing) return { state, createdId: existing.id };
+  }
+  const attached = state.trackers.find((tracker) => tracker.taskId === root.id && !tracker.parentId);
+  if (attached) {
+    root.trackerId = attached.id;
+    touch(state);
+    return { state, createdId: attached.id };
+  }
+  const tracker = attachPlanTrackerToRoot(state, root);
+  touch(state);
+  return { state, createdId: tracker.id };
 }
 
 function saveView(state, user, action) {

@@ -63,7 +63,7 @@ export default function GraphAnalytics() {
 
   return (
     <Panel bare title="Graph analytics">
-      <p className="muted">NetworkX measures on the same people, tasks, and meetings used by the relationship diagram.</p>
+      <p className="muted">Neo4j-backed measures on the same people, tasks, and meetings used by the relationship diagram.</p>
       {error ? <div className="banner error">{error}</div> : null}
       {!model && !error ? <p>Calculating graph measures…</p> : null}
       {overview ? (
@@ -85,7 +85,7 @@ export default function GraphAnalytics() {
           </div>
           <div className="cards">
             <Panel title="Longest predecessor chain">
-              <p className="muted">The longest task sequence NetworkX can walk along predecessor links.</p>
+              <p className="muted">The longest task sequence along predecessor links in the Neo4j graph.</p>
               {model.criticalChain?.length ? (
                 <div className="chain">
                   {model.criticalChain.map((node, index) => (

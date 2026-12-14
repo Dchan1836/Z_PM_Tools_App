@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
+import { isDevMode, onDevModeChange, setDevMode } from "./api.js";
 import { can, fmtStamp, personName } from "./format.js";
 import { Banner, Modal } from "./components/ui.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
@@ -11,28 +12,25 @@ import Documents from "./pages/Documents.jsx";
 import Trackers from "./pages/Trackers.jsx";
 import Issues from "./pages/Issues.jsx";
 import Reports from "./pages/Reports.jsx";
+import Search from "./pages/Search.jsx";
 import Admin from "./pages/Admin.jsx";
 import RootCause from "./pages/RootCause.jsx";
 import Links from "./pages/Links.jsx";
 import { useAppDispatch, useProject, useRun, useUi } from "./store/hooks.js";
-import { signIn, signOut } from "./store/projectSlice.js";
+import { bootstrap, signIn, signOut } from "./store/projectSlice.js";
 import { go, setMailOpen, setNotice, setPending } from "./store/uiSlice.js";
 import ChatWidget from "./components/ChatWidget.jsx";
 
 const PAGES = [
   ["dashboard", "Dashboard"],
   ["master", "Master Project"],
-  ["workflows", "Workflows"],
+  ["search", "Search"],
   ["tasks", "My Tasks"],
-  ["meetings", "Meetings"],
-  ["documents", "Documents"],
-  ["trackers", "Trackers"],
-  ["issues", "Issues"],
-  ["reports", "Reports"],
-  ["root", "Root Cause"],
-  ["links", "Links"],
   ["admin", "Admin"],
 ];
+
+/** Opened only from Master Project Actions (task-scoped). */
+const MASTER_ACTION_PAGES = new Set(["meetings", "documents", "trackers", "issues"]);
 
 export default function App() {
   const dispatch = useAppDispatch();
@@ -50,13 +48,25 @@ export default function App() {
     }
   }
 
+  useEffect(() => {
+    if (!MASTER_ACTION_PAGES.has(ui.page)) return;
+    if (ui.focusTaskId) return;
+    if (ui.page === "meetings" && ui.meetingNotes) return;
+    if (ui.page === "trackers" && ui.trackerDraft) return;
+    dispatch(go({ page: "master", taskId: "" }));
+  }, [ui.page, ui.focusTaskId, ui.meetingNotes, ui.trackerDraft, dispatch]);
+
   if (status === "loading") {
     return <p className="page">Loading the project…</p>;
   }
 
   if (!state) return <Login />;
 
-  const pages = PAGES.filter(([id]) => id !== "admin" || can(state.me, "user") || can(state.me, "organization") || can(state.me, "project") || can(state.me, "tracker") || can(state.me, "task"));
+  const pages = PAGES.filter(([id]) => {
+    if (id === "master" || id === "tasks") return false;
+    if (id === "admin") return can(state.me, "user") || can(state.me, "organization") || can(state.me, "project") || can(state.me, "tracker") || can(state.me, "task");
+    return true;
+  });
 
   return (
     <div className="app">
@@ -79,6 +89,7 @@ export default function App() {
             <button className="btn small ghost" onClick={() => dispatch(signOut())}>
               Sign out
             </button>
+            <DevModeSwitch />
           </div>
         </div>
         <nav className="nav">
@@ -93,6 +104,7 @@ export default function App() {
         <Banner error={ui.error} notice={ui.notice} />
         {ui.page === "dashboard" && <Dashboard />}
         {ui.page === "master" && <Master />}
+        {ui.page === "search" && <Search />}
         {ui.page === "workflows" && <Workflows />}
         {ui.page === "tasks" && <MyTasks />}
         {ui.page === "meetings" && <Meetings />}
@@ -131,6 +143,30 @@ export default function App() {
   );
 }
 
+function DevModeSwitch() {
+  const dispatch = useAppDispatch();
+  const [on, setOn] = useState(isDevMode);
+
+  useEffect(() => onDevModeChange(setOn), []);
+
+  function toggle() {
+    const next = !on;
+    setDevMode(next);
+    setOn(next);
+    if (next) dispatch(bootstrap());
+    else dispatch(signOut());
+  }
+
+  return (
+    <label className={`dev-mode-switch${on ? " on" : ""}`} title={on ? "Dev mode on — login checks are skipped" : "Dev mode off — normal login required"}>
+      <span>Dev mode</span>
+      <button type="button" role="switch" aria-checked={on} className="dev-mode-track" onClick={toggle}>
+        <span className="dev-mode-thumb" />
+      </button>
+    </label>
+  );
+}
+
 function Login() {
   const dispatch = useAppDispatch();
   const notice = useUi().notice;
@@ -147,6 +183,9 @@ function Login() {
 
   return (
     <div className="login">
+      <div className="login-dev">
+        <DevModeSwitch />
+      </div>
       <section className="login-hero">
         <h1>Z PM Tool</h1>
         <p>Project schedule tracking for the next 30, 60, and 90 days. Dashboards, a master plan, negotiated assignments, meetings, trackers, and root-cause views live in one place.</p>

@@ -59,7 +59,7 @@ export default function Links() {
       <div className="page-head">
         <div>
           <h1>Links</h1>
-          <p>NetworkX connects people, tasks, meetings, and the issues, trackers, decisions, reports, folders, and messages that belong to them.</p>
+          <p>Neo4j connects people, tasks, meetings, and the issues, trackers, decisions, reports, folders, and messages that belong to them.</p>
         </div>
       </div>
       {error ? <div className="banner error">{error}</div> : null}
@@ -125,7 +125,7 @@ export default function Links() {
 
       <article className="card">
         <h3>How two records connect</h3>
-        <p className="muted">NetworkX finds the shortest path through the graph.</p>
+        <p className="muted">Neo4j finds the shortest path through the graph.</p>
         <div className="toolbar" style={{ marginTop: 8 }}>
           <label className="field">From
             <select value={selected} onChange={(event) => setSelected(event.target.value)}>

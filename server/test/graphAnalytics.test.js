@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const python = path.join(root, ".venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
 
-test("NetworkX analytics score a small project graph", () => {
+test("Neo4j analytics score a small project graph", () => {
   const result = spawnSync(python, ["test/graph_analytics_check.py"], { cwd: root, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
   const payload = JSON.parse(result.stdout);

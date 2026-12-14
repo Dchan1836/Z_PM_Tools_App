@@ -35,15 +35,6 @@ export function fmtStamp(value) {
 export function statusClass(status) {
   if (status === "Complete") return "st-complete";
   if (status === "Late") return "st-late";
-  if (status === "Due Today") return "st-today";
-  if (status === "Due in 1 day") return "st-d1";
-  if (status === "Due in 2 days" || status === "Due in 3 days") return "st-d2";
-  if (status === "Due in 4 days" || status === "Due in 5 days" || status === "Due in 6 days") return "st-d4";
-  if (status === "Due in 1 week") return "st-week";
-  if (status === "In Progress") return "st-progress";
-  if (status === "Unassigned") return "st-unassigned";
-  if (status === "Committed") return "st-committed";
-  if (String(status || "").includes("Missing")) return "st-missing";
   return "";
 }
 
@@ -78,6 +69,31 @@ export function sitesOf(org) {
     }
   }
   return list;
+}
+
+/** Clicked task plus its ancestors (parent / workflow root). */
+export function taskScope(tasks, taskId) {
+  const byId = new Map((tasks || []).map((task) => [task.id, task]));
+  const self = byId.get(taskId) || null;
+  if (!self) return { self: null, parent: null, root: null, ids: [], label: "" };
+  const ids = [self.id];
+  let current = self;
+  const guard = new Set([self.id]);
+  while (current?.parentId && !guard.has(current.parentId)) {
+    guard.add(current.parentId);
+    ids.push(current.parentId);
+    current = byId.get(current.parentId);
+    if (!current) break;
+  }
+  const parent = self.parentId ? byId.get(self.parentId) || null : null;
+  const root = byId.get(ids[ids.length - 1]) || self;
+  const label = parent ? `${self.name} (under ${parent.name})` : self.name;
+  return { self, parent, root, ids, label };
+}
+
+export function inTaskScope(taskId, scopeIds) {
+  if (!scopeIds?.length) return true;
+  return Boolean(taskId && scopeIds.includes(taskId));
 }
 
 export function visnsOf(org) {

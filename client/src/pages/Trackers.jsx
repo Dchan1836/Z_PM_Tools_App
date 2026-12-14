@@ -1,43 +1,466 @@
-import { useMemo, useState } from "react";
-import { can } from "../format.js";
-import { Modal, Sheet, SortButton, useSort } from "../components/ui.jsx";
-import { useFocusTaskId, useProject, useRun } from "../store/hooks.js";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { can, fmt, inTaskScope, sitesOf, statusClass, taskScope } from "../format.js";
+import { Modal, PeopleSelect, Sheet, SortButton, useSort } from "../components/ui.jsx";
+import { Gantt, PlanViewToggle, usePlanView } from "../components/Gantt.jsx";
+import { useAppDispatch, useFocusTaskId, useProject, useRun, useUi } from "../store/hooks.js";
+import { clearTrackerDraft } from "../store/uiSlice.js";
 
 const TYPES = ["text", "date", "status", "number"];
+let stepSerial = 0;
+
+function blankStep(plannedStart = "", plannedEnd = "") {
+  stepSerial += 1;
+  return { key: stepSerial, name: "", ownerId: "", plannedStart, plannedEnd };
+}
+
+function childrenOf(tasks, id) {
+  return tasks.filter((task) => task.parentId === id);
+}
+
+function series(steps) {
+  const ids = new Set(steps.map((step) => step.id));
+  const incoming = new Map(steps.map((step) => [step.id, 0]));
+  const outgoing = new Map(steps.map((step) => [step.id, []]));
+  for (const step of steps) {
+    if (step.predecessorId && ids.has(step.predecessorId)) {
+      incoming.set(step.id, incoming.get(step.id) + 1);
+      outgoing.get(step.predecessorId).push(step.id);
+    }
+  }
+  const position = new Map(steps.map((step, index) => [step.id, index]));
+  const ready = steps.filter((step) => incoming.get(step.id) === 0).map((step) => step.id);
+  const byPlan = (left, right) => position.get(left) - position.get(right);
+  ready.sort(byPlan);
+  const ordered = [];
+  while (ready.length) {
+    const id = ready.shift();
+    ordered.push(id);
+    for (const follower of outgoing.get(id) || []) {
+      incoming.set(follower, incoming.get(follower) - 1);
+      if (incoming.get(follower) === 0) ready.push(follower);
+    }
+    ready.sort(byPlan);
+  }
+  if (ordered.length !== steps.length) return steps;
+  const byId = new Map(steps.map((step) => [step.id, step]));
+  return ordered.map((id) => byId.get(id));
+}
+
+function planRowsFor(tasks, root) {
+  const steps = series(childrenOf(tasks, root.id));
+  if (!steps.length) return [{ task: root, label: "1", depth: 0 }];
+  const rows = [];
+  steps.forEach((step, index) => {
+    rows.push({ task: step, label: String(index + 1), depth: 0 });
+    const walk = (parentId, depth) => {
+      for (const child of series(childrenOf(tasks, parentId))) {
+        rows.push({ task: child, label: "Subtask", depth });
+        walk(child.id, depth + 1);
+      }
+    };
+    walk(step.id, 1);
+  });
+  return rows;
+}
+
+function shiftDate(iso, days) {
+  const [year, month, day] = String(iso || "").slice(0, 10).split("-").map(Number);
+  if (!year || !month || !day) return "";
+  const date = new Date(year, month - 1, day);
+  date.setDate(date.getDate() + days);
+  const nextMonth = String(date.getMonth() + 1).padStart(2, "0");
+  const nextDay = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${nextMonth}-${nextDay}`;
+}
 
 export default function Trackers() {
   const state = useProject();
+  const ui = useUi();
   const run = useRun();
+  const dispatch = useAppDispatch();
   const focusTaskId = useFocusTaskId();
-  const linked = focusTaskId ? state.trackers.filter((tracker) => tracker.taskId === focusTaskId || state.tasks.find((task) => task.id === focusTaskId)?.trackerId === tracker.id) : state.trackers;
-  const [openId, setOpenId] = useState(linked[0]?.id || state.trackers[0]?.id || "");
-  const [creating, setCreating] = useState(false);
-  const tracker = state.trackers.find((item) => item.id === openId) || linked[0];
+  const scope = useMemo(() => taskScope(state.tasks, focusTaskId), [state.tasks, focusTaskId]);
   const editable = can(state.me, "tracker");
+  const canPlan = editable && can(state.me, "task");
+  const [creatingPlan, setCreatingPlan] = useState(false);
+  const [creatingBlank, setCreatingBlank] = useState(false);
+  const [seed, setSeed] = useState(null);
+  const [planView, setPlanView] = usePlanView();
+  const seenDraft = useRef("");
+
+  const scopeKey = scope.ids.join("|");
+  const linked = useMemo(() => {
+    if (!scope.ids.length) return state.trackers;
+    const trackerIds = new Set(
+      scope.ids
+        .map((id) => state.tasks.find((task) => task.id === id)?.trackerId)
+        .filter(Boolean),
+    );
+    return state.trackers.filter((tracker) => inTaskScope(tracker.taskId, scope.ids) || trackerIds.has(tracker.id));
+  }, [state.trackers, state.tasks, scopeKey]);
+
+  const preferredId = useMemo(() => {
+    if (!scope.ids.length) return state.trackers[0]?.id || "";
+    for (const id of scope.ids) {
+      const task = state.tasks.find((item) => item.id === id);
+      if (task?.trackerId && state.trackers.some((item) => item.id === task.trackerId)) return task.trackerId;
+    }
+    for (const id of scope.ids) {
+      const hit = state.trackers.find((item) => item.taskId === id);
+      if (hit) return hit.id;
+    }
+    return linked[0]?.id || "";
+  }, [state.trackers, state.tasks, scopeKey, linked]);
+
+  const [openId, setOpenId] = useState(preferredId);
+  const [ensuring, setEnsuring] = useState(false);
+  const ensureKey = useRef("");
+  const tracker = (openId && linked.find((item) => item.id === openId))
+    || linked.find((item) => item.id === preferredId)
+    || null;
+
+  useEffect(() => {
+    const request = ui.trackerDraft;
+    if (!request || seenDraft.current === request.id) return;
+    seenDraft.current = request.id;
+    dispatch(clearTrackerDraft());
+    if (!canPlan) return;
+    setSeed({ id: request.id, ...request.tracker });
+    setCreatingPlan(true);
+    setCreatingBlank(false);
+  }, [ui.trackerDraft, dispatch, canPlan]);
+
+  useEffect(() => {
+    setOpenId(preferredId);
+    setCreatingPlan(false);
+    setSeed(null);
+    ensureKey.current = "";
+  }, [focusTaskId, preferredId]);
+
+  useEffect(() => {
+    if (!scope.self || !editable || linked.length || creatingPlan || creatingBlank) return;
+    const taskId = scope.root?.id || focusTaskId;
+    if (!taskId || ensureKey.current === taskId) return;
+    ensureKey.current = taskId;
+    let cancelled = false;
+    setEnsuring(true);
+    (async () => {
+      const result = await run({ type: "ensurePlanTracker", taskId });
+      if (cancelled) return;
+      setEnsuring(false);
+      if (result?.createdId) setOpenId(result.createdId);
+    })().catch(() => {
+      if (!cancelled) setEnsuring(false);
+    });
+    return () => { cancelled = true; };
+  }, [scope.self, scope.root?.id, focusTaskId, editable, linked.length, creatingPlan, creatingBlank, run]);
+
+  const attachedRoot = tracker?.taskId ? state.tasks.find((task) => task.id === tracker.taskId) : null;
+  const planRoot = attachedRoot || scope.root || null;
+  const planRows = planRoot ? planRowsFor(state.tasks, planRoot) : [];
+  const showPlanViews = Boolean(planRoot && planRows.length);
+  const { sort, toggle, ordered } = useSort();
+  const tableRows = ordered(planRows, (row, key) => {
+    if (key === "step") return row.label;
+    if (key === "name") return row.task.name;
+    if (key === "owner") return row.task.ownerName;
+    if (key === "plannedStart") return row.task.plannedStart;
+    if (key === "plannedEnd") return row.task.plannedEnd;
+    if (key === "status") return row.task.status;
+    if (key === "depends") return row.task.predecessorName;
+    return "";
+  });
+  const steps = planRows.filter((row) => row.depth === 0);
+  const complete = steps.filter((row) => row.task.status === "Complete").length;
+  const memberIds = new Set(planRoot ? [planRoot.id, ...planRows.map((row) => row.task.id)] : []);
+  const meetings = planRoot ? state.meetings.filter((meeting) => memberIds.has(meeting.taskId)) : [];
 
   return (
-    <section>
+    <section className="stack">
       <div className="page-head">
         <div>
           <h1>Trackers</h1>
-          <p>Milestone columns roll up. A parent tracker shows each child’s fraction, and that percent lands on the master task it is attached to.</p>
+          <p>Create a tracker as an ordered plan series, or build a blank sheet. Milestone columns roll up onto the master task a tracker is attached to.</p>
         </div>
-        {editable ? <button className="btn" onClick={() => setCreating(true)}>Create tracker</button> : null}
+        {!creatingPlan ? (
+          <div className="toolbar">
+            {showPlanViews ? <PlanViewToggle view={planView} onChange={setPlanView} /> : null}
+            {canPlan ? <button className="btn navy" onClick={() => { setSeed(null); setCreatingPlan(true); }}>Create tracker</button> : null}
+            {editable ? <button className="btn ghost" onClick={() => setCreatingBlank(true)}>Create blank tracker</button> : null}
+          </div>
+        ) : showPlanViews ? <PlanViewToggle view={planView} onChange={setPlanView} /> : null}
       </div>
-      <div className="toolbar" style={{ marginBottom: 12 }}>
-        {(focusTaskId ? linked : state.trackers).map((item) => (
-          <button key={item.id} className={item.id === tracker?.id ? "btn navy" : "btn ghost"} onClick={() => setOpenId(item.id)}>
-            {item.name}{item.percent != null ? ` · ${item.percent}%` : ""}
-          </button>
-        ))}
-      </div>
-      {tracker ? <TrackerGrid tracker={tracker} state={state} run={run} editable={editable} /> : <p className="muted">No tracker is attached to this task yet.</p>}
-      {editable && tracker ? (
-        <AttachBar key={tracker.id} state={state} tracker={tracker} run={run} />
-      ) : null}
-      {creating ? <CreateTracker onClose={() => setCreating(false)} run={run} /> : null}
+
+      {scope.self && !creatingPlan ? <p className="tag">Opened from {scope.label}</p> : null}
+
+      {creatingPlan ? (
+        <TrackerPlanEditor
+          key={seed?.id || "blank"}
+          state={state}
+          run={run}
+          initial={seed}
+          onCancel={() => { setSeed(null); setCreatingPlan(false); }}
+          onSaved={(id) => {
+            setSeed(null);
+            setOpenId(id);
+            setCreatingPlan(false);
+          }}
+        />
+      ) : (
+        <>
+          <div className="toolbar" style={{ marginBottom: 12 }}>
+            {linked.map((item) => (
+              <button key={item.id} className={item.id === tracker?.id ? "btn navy" : "btn ghost"} onClick={() => setOpenId(item.id)}>
+                {item.name}{item.percent != null ? ` · ${item.percent}%` : ""}
+              </button>
+            ))}
+          </div>
+          {!tracker ? (
+            <div className="stack">
+              {ensuring ? <p className="muted">Building a tracker from {scope.label || "this plan"}…</p> : (
+                <p className="muted">{scope.self ? `No tracker is linked to ${scope.label} yet.` : "No tracker yet. Create one from an ordered plan, or start a blank sheet."}</p>
+              )}
+              {showPlanViews ? <PlanSummary planRoot={planRoot} trackerName={planRoot.name} complete={complete} steps={steps} planView={planView} planRows={planRows} tableRows={tableRows} sort={sort} toggle={toggle} meetings={meetings} today={state.today} /> : null}
+            </div>
+          ) : (
+            <div key={tracker.id} className="stack">
+              {showPlanViews ? <PlanSummary planRoot={planRoot} trackerName={tracker.name} complete={complete} steps={steps} planView={planView} planRows={planRows} tableRows={tableRows} sort={sort} toggle={toggle} meetings={meetings} today={state.today} /> : null}
+              <TrackerGrid tracker={tracker} state={state} run={run} editable={editable} />
+              {editable ? <AttachBar key={`${tracker.id}-${scope.root?.id || ""}`} state={state} tracker={tracker} run={run} preferTaskId={scope.root?.id || focusTaskId || ""} /> : null}
+            </div>
+          )}
+        </>
+      )}
+      {creatingBlank ? <CreateTracker onClose={() => setCreatingBlank(false)} run={run} onCreated={(id) => { if (id) setOpenId(id); }} /> : null}
     </section>
   );
+}
+
+function PlanSummary({ planRoot, trackerName, complete, steps, planView, planRows, tableRows, sort, toggle, meetings, today }) {
+  return (
+    <>
+      <div className="cards">
+        <article className="card">
+          <h3>{trackerName}</h3>
+          <p>{[planRoot.pillar, planRoot.ownerName || "Unassigned", planRoot.siteName].filter(Boolean).join(" · ")}</p>
+          <p className="muted">{complete} of {steps.length} tasks complete</p>
+        </article>
+        <article className="card">
+          <h3>Schedule</h3>
+          <p>{fmt(planRoot.plannedStart) || "No start"} – {fmt(planRoot.plannedEnd) || "No end"}</p>
+          <p>{planRoot.status}</p>
+        </article>
+      </div>
+      <div className="sheet-wrap">
+        {planView === "gantt" ? (
+          <Gantt
+            rows={planRows.map((row) => ({
+              id: row.task.id,
+              name: row.task.name,
+              depth: row.depth,
+              start: row.task.plannedStart,
+              end: row.task.plannedEnd,
+              status: row.task.status,
+              assignment: row.task.assignmentStatus,
+            }))}
+            today={today}
+          />
+        ) : (
+          <Sheet>
+            <thead>
+              <tr>
+                <th><SortButton label="Step" column="step" sort={sort} onSort={toggle} /></th>
+                <th className="task"><SortButton label="Task" column="name" sort={sort} onSort={toggle} /></th>
+                <th><SortButton label="Owner" column="owner" sort={sort} onSort={toggle} /></th>
+                <th><SortButton label="Planned start" column="plannedStart" sort={sort} onSort={toggle} /></th>
+                <th><SortButton label="Planned end" column="plannedEnd" sort={sort} onSort={toggle} /></th>
+                <th><SortButton label="Status" column="status" sort={sort} onSort={toggle} /></th>
+                <th><SortButton label="Depends on" column="depends" sort={sort} onSort={toggle} /></th>
+              </tr>
+            </thead>
+            <tbody>
+              {tableRows.map((row) => (
+                <tr key={row.task.id} className={statusClass(row.task.status)}>
+                  <td>{row.label}</td>
+                  <td className={row.depth ? `task indent-${Math.min(row.depth, 3)}` : "task"}>{row.task.name}</td>
+                  <td>{row.task.ownerName}</td>
+                  <td>{fmt(row.task.plannedStart)}</td>
+                  <td>{fmt(row.task.plannedEnd)}</td>
+                  <td>{row.task.status}</td>
+                  <td>{row.task.predecessorName}</td>
+                </tr>
+              ))}
+            </tbody>
+          </Sheet>
+        )}
+      </div>
+      {meetings.length ? (
+        <article className="card">
+          <h3>Meetings</h3>
+          <ul>
+            {meetings.map((meeting) => (
+              <li key={meeting.id}>{meeting.title} · {fmt(meeting.date)} · {meeting.facilitatorName || "No facilitator"}</li>
+            ))}
+          </ul>
+        </article>
+      ) : null}
+    </>
+  );
+}
+
+function TrackerPlanEditor({ state, run, onCancel, onSaved, initial }) {
+  const sites = sitesOf(state.org);
+  const pillars = [...new Set(state.tasks.map((task) => task.pillar).filter(Boolean))].sort();
+  const [draft, setDraft] = useState(() => draftFrom(state, sites, initial));
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  function patchStep(key, patch) {
+    setDraft({
+      ...draft,
+      steps: draft.steps.map((step) => step.key === key ? { ...step, ...patch } : step),
+    });
+  }
+
+  function moveStep(index, direction) {
+    const next = draft.steps.slice();
+    const target = index + direction;
+    if (target < 0 || target >= next.length) return;
+    const [row] = next.splice(index, 1);
+    next.splice(target, 0, row);
+    setDraft({ ...draft, steps: next });
+  }
+
+  async function save() {
+    const named = draft.steps.filter((step) => step.name.trim());
+    if (!draft.name.trim()) {
+      setError("A tracker needs a name.");
+      return;
+    }
+    if (!named.length) {
+      setError("Add at least one step to the tracker.");
+      return;
+    }
+    setError("");
+    setSaving(true);
+    const result = await run({
+      type: "createPlanTracker",
+      tracker: {
+        name: draft.name.trim(),
+        ownerId: draft.ownerId,
+        pillar: draft.pillar.trim(),
+        siteId: draft.siteId,
+        plannedStart: draft.plannedStart,
+        plannedEnd: draft.plannedEnd,
+        steps: named.map((step) => ({
+          name: step.name.trim(),
+          ownerId: step.ownerId,
+          plannedStart: step.plannedStart,
+          plannedEnd: step.plannedEnd,
+        })),
+      },
+    });
+    setSaving(false);
+    if (result?.state) onSaved(result.createdId);
+  }
+
+  return (
+    <div className="stack">
+      <h2 style={{ color: "#305496" }}>Create tracker</h2>
+      {initial ? <div className="banner warn">Review this tracker from the chat, then save it. Saving also adds the matching tasks to the master plan.</div> : null}
+      {error ? <div className="banner error">{error}</div> : null}
+      <div className="form-grid">
+        <label className="field">Tracker name
+          <input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+        </label>
+        <label className="field">Owner
+          <PeopleSelect users={state.users} value={draft.ownerId} onChange={(ownerId) => setDraft({ ...draft, ownerId })} />
+        </label>
+        <label className="field">Pillar
+          <input list="tracker-pillars" value={draft.pillar} onChange={(event) => setDraft({ ...draft, pillar: event.target.value })} />
+          <datalist id="tracker-pillars">
+            {pillars.map((pillar) => <option key={pillar} value={pillar} />)}
+          </datalist>
+        </label>
+        <label className="field">Site
+          <select value={draft.siteId} onChange={(event) => setDraft({ ...draft, siteId: event.target.value })}>
+            {sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
+          </select>
+        </label>
+        <label className="field">Planned start
+          <input type="date" value={draft.plannedStart} onChange={(event) => setDraft({ ...draft, plannedStart: event.target.value })} />
+        </label>
+        <label className="field">Planned end
+          <input type="date" value={draft.plannedEnd} onChange={(event) => setDraft({ ...draft, plannedEnd: event.target.value })} />
+        </label>
+      </div>
+      <p className="muted">Steps run in this order. Each step depends on the one above it, and becomes a master-plan task when you save.</p>
+      <div className="sheet-wrap">
+        <Sheet>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th className="task">Step</th>
+              <th>Owner</th>
+              <th>Planned start</th>
+              <th>Planned end</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {draft.steps.map((step, index) => (
+              <tr key={step.key}>
+                <td>{index + 1}</td>
+                <td><input style={{ width: 280 }} value={step.name} onChange={(event) => patchStep(step.key, { name: event.target.value })} /></td>
+                <td><PeopleSelect users={state.users} value={step.ownerId} onChange={(ownerId) => patchStep(step.key, { ownerId })} /></td>
+                <td><input type="date" value={step.plannedStart} onChange={(event) => patchStep(step.key, { plannedStart: event.target.value })} /></td>
+                <td><input type="date" value={step.plannedEnd} onChange={(event) => patchStep(step.key, { plannedEnd: event.target.value })} /></td>
+                <td className="actions">
+                  <button className="btn small ghost" disabled={index === 0} onClick={() => moveStep(index, -1)}>Up</button>
+                  <button className="btn small ghost" disabled={index === draft.steps.length - 1} onClick={() => moveStep(index, 1)}>Down</button>
+                  <button className="btn small ghost" onClick={() => {
+                    const steps = draft.steps.filter((item) => item.key !== step.key);
+                    setDraft({ ...draft, steps: steps.length ? steps : [blankStep(draft.plannedStart, draft.plannedEnd)] });
+                  }}>Remove</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </Sheet>
+      </div>
+      <div className="toolbar">
+        <button className="btn ghost" onClick={() => setDraft({ ...draft, steps: [...draft.steps, blankStep(draft.plannedStart, draft.plannedEnd)] })}>Add step</button>
+        <button className="btn navy" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save tracker"}</button>
+        <button className="btn ghost" disabled={saving} onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+function draftFrom(state, sites, initial) {
+  const start = initial?.plannedStart || state.today;
+  const end = initial?.plannedEnd || (state.project.endDate && start < state.project.endDate ? shiftDate(start, 14) : start);
+  const named = (initial?.steps || []).filter((step) => String(step.name || "").trim());
+  return {
+    name: initial?.name || "",
+    ownerId: initial?.ownerId || "",
+    pillar: initial?.pillar || "",
+    siteId: initial?.siteId || state.project.siteId || sites[0]?.id || "",
+    plannedStart: start,
+    plannedEnd: end,
+    steps: named.length
+      ? named.map((step) => {
+        stepSerial += 1;
+        return {
+          key: stepSerial,
+          name: step.name,
+          ownerId: step.ownerId || "",
+          plannedStart: step.plannedStart || start,
+          plannedEnd: step.plannedEnd || end,
+        };
+      })
+      : [blankStep(start, shiftDate(start, 7) || end)],
+  };
 }
 
 function TrackerGrid({ tracker, run, editable }) {
@@ -156,8 +579,8 @@ function ColumnEditor({ tracker, run }) {
   );
 }
 
-function AttachBar({ state, tracker, run }) {
-  const [taskId, setTaskId] = useState(tracker.taskId || "");
+function AttachBar({ state, tracker, run, preferTaskId = "" }) {
+  const [taskId, setTaskId] = useState(tracker.taskId || preferTaskId || "");
   return (
     <div className="card" style={{ marginTop: 12 }}>
       <h3>Insert into the master plan</h3>
@@ -173,7 +596,7 @@ function AttachBar({ state, tracker, run }) {
   );
 }
 
-function CreateTracker({ onClose, run }) {
+function CreateTracker({ onClose, run, onCreated }) {
   const [step, setStep] = useState(1);
   const [name, setName] = useState("");
   const [count, setCount] = useState(4);
@@ -181,6 +604,7 @@ function CreateTracker({ onClose, run }) {
   const [index, setIndex] = useState(0);
   const [columns, setColumns] = useState([]);
   const current = columns[index] || { name: "", dataType: "text", required: true, milestone: 0 };
+  const ready = useMemo(() => columns.filter((column) => column?.name).length, [columns]);
 
   function saveColumn(nextIndex) {
     const copy = [...columns];
@@ -189,10 +613,8 @@ function CreateTracker({ onClose, run }) {
     setIndex(nextIndex);
   }
 
-  const ready = useMemo(() => columns.filter((column) => column?.name).length, [columns]);
-
   return (
-    <Modal title="Create tracker" onClose={onClose}>
+    <Modal title="Create blank tracker" onClose={onClose}>
       {step === 1 ? (
         <div className="stack">
           <label className="field">Tracker name<input value={name} onChange={(event) => setName(event.target.value)} /></label>
@@ -233,7 +655,11 @@ function CreateTracker({ onClose, run }) {
             <button className="btn navy" disabled={ready < 1 && !current.name} onClick={async () => {
               const finalColumns = columns.map((column, columnIndex) => columnIndex === index ? current : column).filter((column) => column?.name);
               const result = await run({ type: "createTracker", name, columns: finalColumns, rowCount });
-              if (result?.state) onClose();
+              if (result?.state) {
+                const created = [...(result.state.trackers || [])].reverse().find((item) => item.name === name);
+                onCreated?.(created?.id);
+                onClose();
+              }
             }}>Create tracker</button>
           </div>
         </div>

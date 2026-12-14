@@ -197,32 +197,39 @@ const workflowStepSchema = {
   required: ["name", "owner", "plannedStart", "plannedEnd"],
 };
 
+const planDraftSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    name: { type: "string" },
+    owner: { type: "string" },
+    pillar: { type: "string" },
+    site: { type: "string" },
+    plannedStart: { type: "string" },
+    plannedEnd: { type: "string" },
+    steps: { type: "array", items: workflowStepSchema },
+  },
+  required: ["name", "owner", "pillar", "site", "plannedStart", "plannedEnd", "steps"],
+};
+
 const intentSchema = {
   type: "object",
   additionalProperties: false,
   properties: {
-    intent: { type: "string", enum: ["question", "meeting", "workflow"] },
+    intent: { type: "string", enum: ["question", "meeting", "workflow", "tracker"] },
     notes: { type: "string", description: "The meeting notes to file. Empty unless intent is meeting." },
-    workflow: {
-      type: "object",
-      additionalProperties: false,
-      properties: {
-        name: { type: "string" },
-        owner: { type: "string" },
-        pillar: { type: "string" },
-        site: { type: "string" },
-        plannedStart: { type: "string" },
-        plannedEnd: { type: "string" },
-        steps: { type: "array", items: workflowStepSchema },
-      },
-      required: ["name", "owner", "pillar", "site", "plannedStart", "plannedEnd", "steps"],
-    },
+    workflow: planDraftSchema,
+    tracker: planDraftSchema,
   },
-  required: ["intent", "notes", "workflow"],
+  required: ["intent", "notes", "workflow", "tracker"],
 };
 
 function emptyWorkflow() {
   return { name: "", owner: "", pillar: "", site: "", plannedStart: "", plannedEnd: "", steps: [] };
+}
+
+function emptyTracker() {
+  return emptyWorkflow();
 }
 
 function isoDate(value) {
@@ -260,7 +267,7 @@ function siteId(org, name) {
   return matches.length === 1 ? matches[0] : "";
 }
 
-function resolveWorkflow(db, raw, actor) {
+function resolvePlanDraft(db, raw, actor) {
   const users = db.users || [];
   const source = raw || emptyWorkflow();
   const missed = [];
@@ -284,7 +291,7 @@ function resolveWorkflow(db, raw, actor) {
   const matchedSite = siteId(db.org, namedSite);
   if (namedSite && !matchedSite) missed.push(namedSite);
   return {
-    workflow: {
+    draft: {
       name: String(source.name || "").trim(),
       ownerId,
       pillar: String(source.pillar || "").trim(),
@@ -295,6 +302,16 @@ function resolveWorkflow(db, raw, actor) {
     },
     missed,
   };
+}
+
+function resolveWorkflow(db, raw, actor) {
+  const { draft, missed } = resolvePlanDraft(db, raw, actor);
+  return { workflow: draft, missed };
+}
+
+function resolveTracker(db, raw, actor) {
+  const { draft, missed } = resolvePlanDraft(db, raw, actor);
+  return { tracker: draft, missed };
 }
 
 function directoryLines(db, user) {
@@ -315,7 +332,7 @@ async function readIntent(client, text, priorUser, db, user) {
     messages: [
       {
         role: "system",
-        content: `You decide what the user wants in a project tool. Choose workflow when they want a new workflow created: a named series of tasks to add to the plan. Choose meeting only when they want a new meeting created from notes they provided. That includes asking to create a meeting from notes, and a message that is itself meeting notes: a date, attendees, what people said, or follow-ups, rather than a question. Choose question when they are asking about data already in the project, including questions about workflows, meetings, tasks, or people. When intent is meeting, put only the notes in notes and leave out the instruction. If this message asks to create a meeting from notes in the previous message, copy those notes. When intent is not meeting, notes is empty. When intent is workflow, fill workflow from what they asked: the name, the tasks in the order given, and any owner, pillar, site, or dates they named. Dates are YYYY-MM-DD or empty. Owner must be a person from the directory, or empty when they did not name an owner. Leave each step owner empty when that task names no owner. Site must be a site from the list or empty. Do not invent tasks, people, or dates, and do not fill the sender in as an owner. When intent is not workflow, workflow name, owner, pillar, site, and dates are empty and steps is an empty array. ${directoryLines(db, user)}`,
+        content: `You decide what the user wants in a project tool. Choose workflow when they want a new workflow created: a named series of tasks to add to the plan, and they say workflow. Choose tracker when they want a new tracker or tracking sheet created as a named ordered series of steps, and they say tracker or tracking. Do not treat workflow and tracker as the same intent. Choose meeting only when they want a new meeting created from notes they provided. That includes asking to create a meeting from notes, and a message that is itself meeting notes: a date, attendees, what people said, or follow-ups, rather than a question. Choose question when they are asking about data already in the project, including questions about workflows, trackers, meetings, tasks, or people. When intent is meeting, put only the notes in notes and leave out the instruction. If this message asks to create a meeting from notes in the previous message, copy those notes. When intent is not meeting, notes is empty. When intent is workflow, fill workflow from what they asked: the name, the tasks in the order given, and any owner, pillar, site, or dates they named, and leave tracker empty. When intent is tracker, fill tracker the same way from what they asked, and leave workflow empty. Dates are YYYY-MM-DD or empty. Owner must be a person from the directory, or empty when they did not name an owner. Leave each step owner empty when that task names no owner. Site must be a site from the list or empty. Do not invent tasks, people, or dates, and do not fill the sender in as an owner. When intent is not workflow, workflow name, owner, pillar, site, and dates are empty and steps is an empty array. When intent is not tracker, tracker name, owner, pillar, site, and dates are empty and steps is an empty array. ${directoryLines(db, user)}`,
       },
       {
         role: "user",
@@ -328,11 +345,14 @@ async function readIntent(client, text, priorUser, db, user) {
     },
   });
   const parsed = JSON.parse(completion.choices?.[0]?.message?.content || "");
-  const intent = parsed.intent === "meeting" || parsed.intent === "workflow" ? parsed.intent : "question";
+  const intent = parsed.intent === "meeting" || parsed.intent === "workflow" || parsed.intent === "tracker"
+    ? parsed.intent
+    : "question";
   return {
     intent,
     notes: intent === "meeting" ? String(parsed.notes || "").trim() : "",
     workflow: intent === "workflow" ? (parsed.workflow || emptyWorkflow()) : emptyWorkflow(),
+    tracker: intent === "tracker" ? (parsed.tracker || emptyTracker()) : emptyTracker(),
   };
 }
 
@@ -340,7 +360,100 @@ export function clearRetrievalCache() {
   cache.clear();
 }
 
-export async function answerProjectQuestion({ question, history, db, user, client }) {
+function normalizeContext(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const taskIds = [...new Set((Array.isArray(raw.taskIds) ? raw.taskIds : []).map((id) => String(id || "").trim()).filter(Boolean))].slice(0, 80);
+  const items = (Array.isArray(raw.items) ? raw.items : []).slice(0, 40).map((item) => ({
+    kind: String(item?.kind || "").slice(0, 40),
+    id: String(item?.id || "").slice(0, 80),
+    title: String(item?.title || "").slice(0, 160),
+    detail: String(item?.detail || "").slice(0, 240),
+  })).filter((item) => item.title || item.id);
+  const summary = String(raw.summary || "").trim().slice(0, 2500);
+  const pageLabel = String(raw.pageLabel || raw.page || "").trim().slice(0, 80);
+  if (!summary && !taskIds.length && !items.length && !pageLabel) return null;
+  return {
+    page: String(raw.page || "").slice(0, 40),
+    pageLabel,
+    focusTaskId: String(raw.focusTaskId || "").slice(0, 80),
+    focusLabel: String(raw.focusLabel || "").slice(0, 160),
+    summary: summary || (pageLabel ? `The user is viewing the ${pageLabel} tab.` : ""),
+    taskIds,
+    items,
+  };
+}
+
+function screenDocuments(context, presented) {
+  if (!context) return [];
+  const docs = [{
+    id: "screen",
+    kind: "screen",
+    title: context.pageLabel || "Current screen",
+    text: [
+      line("Screen", context.pageLabel || context.page),
+      line("Focus", context.focusLabel),
+      line("Summary", context.summary),
+      context.items.length
+        ? `On screen:\n${context.items.map((item) => `- ${item.kind}: ${item.title}${item.detail ? ` (${item.detail})` : ""}`).join("\n")}`
+        : "",
+    ].filter(Boolean).join("\n"),
+  }];
+  const byId = new Map((presented.tasks || []).map((task) => [task.id, task]));
+  for (const id of context.taskIds) {
+    const task = byId.get(id);
+    if (!task) continue;
+    const comments = (task.comments || []).map((comment) => comment.text).filter(Boolean).join(" ");
+    docs.push({
+      id: `task:${task.id}`,
+      kind: "task",
+      title: task.name,
+      text: [
+        line("Task", task.name),
+        line("Owner", task.ownerName || "unassigned"),
+        line("Status", task.status),
+        line("Window", task.window),
+        line("Pillar", task.pillar),
+        line("Area", task.area),
+        line("Site", task.siteName),
+        line("Planned start", task.plannedStart),
+        line("Planned end", task.plannedEnd),
+        line("Actual start", task.actualStart),
+        line("Actual end", task.actualEnd),
+        line("Predecessor", task.predecessorName),
+        line("Assignment", task.assignmentStatus),
+        line("Percent complete", task.percent == null ? "" : String(task.percent)),
+        line("Comments", comments),
+        "Visible on the user's current screen.",
+      ].filter(Boolean).join("\n"),
+    });
+  }
+  for (const item of context.items) {
+    if (!item.id || item.kind === "task") continue;
+    const id = `${item.kind}:${item.id}`;
+    if (docs.some((doc) => doc.id === id)) continue;
+    docs.push({
+      id,
+      kind: item.kind || "screen-item",
+      title: item.title || item.id,
+      text: [line(item.kind || "Item", item.title), line("Detail", item.detail), "Visible on the user's current screen."].filter(Boolean).join("\n"),
+    });
+  }
+  return docs;
+}
+
+function mergePreferred(preferred, retrieved, limit = 8) {
+  const seen = new Set();
+  const out = [];
+  for (const doc of [...preferred, ...retrieved]) {
+    if (!doc?.id || seen.has(doc.id)) continue;
+    seen.add(doc.id);
+    out.push(doc);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+export async function answerProjectQuestion({ question, history, context: rawContext, db, user, client }) {
   const text = String(question || "").trim();
   if (!text) throw httpError(400, "Ask a question about the project.");
   if (text.length > 24000) throw httpError(400, "Keep that message under 24,000 characters.");
@@ -353,16 +466,18 @@ export async function answerProjectQuestion({ question, history, db, user, clien
     .map((item) => ({ role: item.role, content: String(item.content).slice(0, 4000) }));
   const priorUser = [...prior].reverse().find((item) => item.role === "user")?.content || "";
   const llm = client || new OpenAI({ apiKey });
+  const context = normalizeContext(rawContext);
 
   let intent;
   try {
     intent = await readIntent(llm, text, priorUser, db, user);
   } catch (error) {
     if (error?.status === 401) throw httpError(401, "OpenAI rejected the API key in server/.env.");
-    const detail = error?.status === 404
-      ? `The model "${CHAT_MODEL()}" is not available. Set OPENAI_MODEL in server/.env.`
-      : "OpenAI could not read that message. Try again.";
-    throw httpError(502, detail);
+    if (error?.status === 404) {
+      throw httpError(502, `The model "${CHAT_MODEL()}" is not available. Set OPENAI_MODEL in server/.env.`);
+    }
+    const hint = String(error?.error?.message || error?.message || "").trim();
+    throw httpError(502, hint ? `OpenAI could not read that message: ${hint}` : "OpenAI could not read that message. Try again.");
   }
   if (intent.intent === "workflow") {
     if (!can(user, "task")) {
@@ -394,6 +509,36 @@ export async function answerProjectQuestion({ question, history, db, user, clien
       sources: [],
     };
   }
+  if (intent.intent === "tracker") {
+    if (!can(user, "tracker") || !can(user, "task")) {
+      return {
+        intent: "question",
+        answer: "You can ask about trackers. Creating one needs permission to edit trackers and the plan.",
+        sources: [],
+      };
+    }
+    const { tracker, missed } = resolveTracker(db, intent.tracker, user);
+    if (!tracker.name || !tracker.steps.length) {
+      return {
+        intent: "question",
+        answer: "Name the tracker and list the steps in order. I will open it for you to review and save.",
+        sources: [],
+      };
+    }
+    const namedOwner = String(intent.tracker?.owner || "").trim();
+    const unnamedSteps = (intent.tracker?.steps || []).filter((step) => String(step?.name || "").trim() && !String(step?.owner || "").trim()).length;
+    const assumed = [
+      namedOwner ? "" : " You are set as the owner.",
+      unnamedSteps ? " Steps that did not name an owner are assigned to you." : "",
+    ].join("");
+    const gap = missed.length ? ` I could not match ${missed.join(", ")} to the project, so those fields are blank.` : "";
+    return {
+      intent: "tracker",
+      answer: `Opening ${tracker.name} so you can review the tracker steps, then save it.${assumed}${gap}`,
+      tracker,
+      sources: [],
+    };
+  }
   if (intent.intent === "meeting" && intent.notes) {
     return {
       intent: "meeting",
@@ -410,15 +555,25 @@ export async function answerProjectQuestion({ question, history, db, user, clien
     };
   }
 
-  const docs = documentsFrom(present(db, user));
+  const presented = present(db, user);
+  const docs = documentsFrom(presented);
   if (!docs.length) throw httpError(400, "There is no project data to search yet.");
+  const screenDocs = screenDocuments(context, presented);
+  const preferredIds = new Set(screenDocs.map((doc) => doc.id));
   let embedded;
   let chosen = [];
   try {
     embedded = await vectorsFor(llm, docs);
     const questionVector = (await llm.embeddings.create({ model: EMBED_MODEL(), input: text })).data[0].embedding;
+    const aboutScreen = /\b(this|these|here|current|looking at|on (the )?screen|this (tab|page|view|list|sheet|tracker|meeting|task))\b/i.test(text);
     const semantic = embedded
-      .map((vector, index) => ({ index, score: cosine(questionVector, vector) }))
+      .map((vector, index) => {
+        const doc = docs[index];
+        const boost = preferredIds.has(doc.id) || (context?.taskIds || []).some((id) => doc.id === `task:${id}`)
+          ? (aboutScreen ? 0.18 : 0.08)
+          : 0;
+        return { index, score: cosine(questionVector, vector) + boost };
+      })
       .sort((a, b) => b.score - a.score)
       .slice(0, 8)
       .map((item) => item.index);
@@ -429,8 +584,12 @@ export async function answerProjectQuestion({ question, history, db, user, clien
     throw httpError(502, "The project search could not reach OpenAI. Try again.");
   }
   if (!chosen.length) chosen = docs.slice(0, 4);
+  chosen = mergePreferred(screenDocs, chosen, 10);
 
   const passages = chosen.map((doc, index) => `[${index + 1}] ${doc.title} (${doc.kind})\n${doc.text}`).join("\n\n");
+  const screenNote = context
+    ? `The user is currently looking at this screen in the app: ${context.summary} Records marked kind "screen" or noted as visible on the current screen describe what they are looking at. When they ask about this, these, here, the current tab/page/view/list, or what they are looking at, prefer those screen records. They can still ask about the rest of the project; use the other retrieved records for that.`
+    : "The user did not send a current-screen snapshot.";
 
   let completion;
   try {
@@ -439,7 +598,7 @@ export async function answerProjectQuestion({ question, history, db, user, clien
       messages: [
         {
           role: "system",
-          content: `You answer questions about one project schedule. Use only the retrieved records. If they do not contain the answer, say you cannot find it in the project data. Name the task, meeting, or person you used. Do not invent dates, owners, or decisions.\n\nRetrieved records:\n${passages}`,
+          content: `You answer questions about one project schedule. Use only the retrieved records. If they do not contain the answer, say you cannot find it in the project data. Name the task, meeting, or person you used. Do not invent dates, owners, or decisions.\n\n${screenNote}\n\nRetrieved records:\n${passages}`,
         },
         ...prior,
         { role: "user", content: text },

@@ -1,13 +1,13 @@
 # Host Z PM on AWS Lightsail (Docker Compose)
 
-This is the fastest path: one Lightsail VM running the same `app` + `postgres` stack you use locally. OpenAI stays outside the instance.
+This is the fastest path: one Lightsail VM running the same `app` + `postgres` + `neo4j` stack you use locally. OpenAI stays outside the instance.
 
 ## 1. Create the instance
 
 1. AWS Console → **Lightsail** → **Create instance**.
 2. Platform: **Linux/Unix**.
 3. Blueprint: **OS Only** → **Ubuntu 24.04** (or 22.04).
-4. Size: at least **2 GB RAM** (node + Postgres + NetworkX). 4 GB is more comfortable.
+4. Size: at least **4 GB RAM** (node + Postgres + Neo4j). 8 GB is more comfortable.
 5. Name it (for example `zpm`) and create it.
 6. Optional but recommended: **Networking** → create a **static IP** and attach it to the instance.
 
@@ -69,9 +69,10 @@ Set at least:
 OPENAI_API_KEY=sk-...
 OPENAI_MODEL=gpt-6-luna
 POSTGRES_PASSWORD=pick-a-long-random-password
+NEO4J_PASSWORD=pick-another-long-random-password
 ```
 
-`DATABASE_URL` on Lightsail is set by Compose to the internal `postgres` service; you do not need localhost:5433 there.
+`DATABASE_URL` and `NEO4J_URI` on Lightsail are set by Compose to the internal `postgres` / `neo4j` services. To use Neo4j Aura instead of the local container, set `NEO4J_URI` / `NEO4J_USER` / `NEO4J_PASSWORD` in `server/.env` and remove or stop the `neo4j` service.
 
 ## 6. Start the stack
 

@@ -36,17 +36,18 @@ function emptyWorkflow() {
   return { name: "", owner: "", pillar: "", site: "", plannedStart: "", plannedEnd: "", steps: [] };
 }
 
-function workflowFrom(text) {
+function planDraftFrom(text, kind) {
   const named = text.match(/\bnamed\s+(.+?)\s+at\s+/i);
   const place = text.match(/\bat\s+([A-Za-z]+)\s+in\s+([A-Za-z]+)/i);
   const dates = text.match(/\b(20\d{2}-\d{2}-\d{2})\b/g) || [];
-  const taskBlock = (text.split(/\btasks:\s*/i)[1] || "").split(/\bdates\b/i)[0];
+  const stepLead = kind === "tracker" ? /\b(?:steps|tasks):\s*/i : /\btasks?:\s*/i;
+  const taskBlock = (text.split(stepLead)[1] || "").split(/\bdates\b/i)[0];
   const steps = taskBlock.split(/\bthen\b/i).map((chunk) => {
-    const text = chunk.replace(/^[^A-Za-z0-9]+/, "").trim();
-    if (!text) return null;
-    const owned = text.match(/^(.*?)\s+owned by\s+([A-Za-z][A-Za-z .'-]*?)(?:[.,]|$)/i);
+    const piece = chunk.replace(/^[^A-Za-z0-9]+/, "").trim();
+    if (!piece) return null;
+    const owned = piece.match(/^(.*?)\s+owned by\s+([A-Za-z][A-Za-z .'-]*?)(?:[.,]|$)/i);
     if (!owned) {
-      return { name: text.replace(/[.,]\s*$/, "").trim(), owner: "", plannedStart: "", plannedEnd: "" };
+      return { name: piece.replace(/[.,]\s*$/, "").trim(), owner: "", plannedStart: "", plannedEnd: "" };
     }
     return {
       name: owned[1].trim(),
@@ -55,32 +56,34 @@ function workflowFrom(text) {
       plannedEnd: "",
     };
   }).filter((step) => step?.name);
-  return {
-    intent: "workflow",
-    notes: "",
-    workflow: {
-      name: named ? named[1].trim() : "",
-      owner: "",
-      pillar: place ? place[2].trim() : "",
-      site: place ? place[1].trim() : "",
-      plannedStart: dates[0] || "",
-      plannedEnd: dates[1] || "",
-      steps,
-    },
+  const draft = {
+    name: named ? named[1].trim() : "",
+    owner: "",
+    pillar: place ? place[2].trim() : "",
+    site: place ? place[1].trim() : "",
+    plannedStart: dates[0] || "",
+    plannedEnd: dates[1] || "",
+    steps,
   };
+  if (kind === "tracker") {
+    return { intent: "tracker", notes: "", workflow: emptyWorkflow(), tracker: draft };
+  }
+  return { intent: "workflow", notes: "", workflow: draft, tracker: emptyWorkflow() };
 }
 
 function intentFrom(text) {
-  if (/\bworkflow\b/i.test(text) && /\btasks?:/i.test(text)) return workflowFrom(text);
+  if (/\btracker\b/i.test(text) && /\b(?:steps|tasks):/i.test(text)) return planDraftFrom(text, "tracker");
+  if (/\bworkflow\b/i.test(text) && /\btasks?:/i.test(text)) return planDraftFrom(text, "workflow");
   const notesLead = text.match(/^create a meeting from these notes:\s*([\s\S]*)$/i);
   if (notesLead || /\b(attendees:|action:|topic:)\b/i.test(text)) {
     return {
       intent: "meeting",
       notes: (notesLead ? notesLead[1] : text).trim(),
       workflow: emptyWorkflow(),
+      tracker: emptyWorkflow(),
     };
   }
-  return { intent: "question", notes: "", workflow: emptyWorkflow() };
+  return { intent: "question", notes: "", workflow: emptyWorkflow(), tracker: emptyWorkflow() };
 }
 
 function peopleInPrompt(prompt) {
@@ -194,10 +197,28 @@ function answerFrom(request) {
   const question = userText(request);
   const system = (request.messages || []).find((item) => item.role === "system")?.content || "";
   const records = passages(system);
-  const best = records.slice().sort((left, right) => overlap(question, `${right.title}\n${right.text}`) - overlap(question, `${left.title}\n${left.text}`))[0];
+  const aboutScreen = /\b(this|these|here|current|looking at|on (the )?screen|this (tab|page|view|list|sheet|tracker|meeting|task))\b/i.test(question);
+  const score = (record) => {
+    let value = overlap(question, `${record.title}\n${record.text}`);
+    if (aboutScreen && record.kind === "screen") value += 4;
+    if (aboutScreen && /Visible on the user's current screen/i.test(record.text)) value += 6;
+    return value;
+  };
+  const ranked = records.slice().sort((left, right) => score(right) - score(left));
+  const best = aboutScreen
+    ? ranked.find((record) => record.kind === "task" && /Visible on the user's current screen/i.test(record.text)) || ranked[0]
+    : ranked[0];
   if (!best) return "I cannot find it in the project data.";
   const owner = best.text.match(/^Owner: (.+)$/m)?.[1]?.trim();
   if (/\bwho owns\b/i.test(question) && owner) return `${best.title} is owned by ${owner}.`;
+  if (/\bwho owns\b/i.test(question) && best.kind === "screen") {
+    const focus = best.text.match(/^Focus: (.+)$/m)?.[1]?.trim();
+    const focused = focus
+      ? records.find((record) => record.kind === "task" && record.title === focus)
+      : null;
+    const focusOwner = focused?.text.match(/^Owner: (.+)$/m)?.[1]?.trim();
+    if (focused && focusOwner) return `${focused.title} is owned by ${focusOwner}.`;
+  }
   const status = best.text.match(/^Status: (.+)$/m)?.[1]?.trim();
   if (status) return `${best.title} is ${status}.`;
   return `From ${best.title}.`;

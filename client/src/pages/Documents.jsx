@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { fmt } from "../format.js";
+import { useEffect, useMemo, useState } from "react";
+import { fmt, inTaskScope, taskScope } from "../format.js";
 import { Sheet, SortButton, useSort } from "../components/ui.jsx";
 import { upload } from "../api.js";
 import { useAbsorb, useFocusTaskId, useProject, useRun } from "../store/hooks.js";
@@ -9,11 +9,14 @@ export default function Documents() {
   const run = useRun();
   const focusTaskId = useFocusTaskId();
   const absorb = useAbsorb();
+  const scope = useMemo(() => taskScope(state.tasks, focusTaskId), [state.tasks, focusTaskId]);
   const [folderId, setFolderId] = useState("");
   const [name, setName] = useState("");
   const { sort, toggle, ordered } = useSort("name");
   const folders = [...state.folders].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
-  const visible = focusTaskId ? folders.filter((folder) => folder.taskId === focusTaskId || folder.taskId === "") : folders;
+  const visible = scope.ids.length
+    ? folders.filter((folder) => !folder.taskId || inTaskScope(folder.taskId, scope.ids))
+    : folders;
   const open = folders.find((folder) => folder.id === folderId);
   const files = ordered(
     state.files.filter((file) => file.folderId === folderId),
@@ -24,6 +27,13 @@ export default function Documents() {
       return "";
     },
   );
+
+  useEffect(() => {
+    if (!scope.ids.length) return;
+    const match = folders.find((folder) => folder.taskId === focusTaskId)
+      || folders.find((folder) => inTaskScope(folder.taskId, scope.ids));
+    if (match) setFolderId(match.id);
+  }, [focusTaskId, scope.ids.join("|")]);
 
   return (
     <section>
@@ -37,11 +47,11 @@ export default function Documents() {
           <button className="btn" onClick={async () => { const result = await run({ type: "createFolder", name, taskId: focusTaskId || "" }); if (result?.state) setName(""); }}>Create folder</button>
         </div>
       </div>
-      {focusTaskId ? <p className="tag">Opened from a task — task folder is highlighted</p> : null}
+      {scope.self ? <p className="tag">Opened from {scope.label} — related folders are highlighted</p> : null}
       <div className="split" style={{ marginTop: 12 }}>
         <div>
           {visible.map((folder) => (
-            <button key={folder.id} className="folder" onClick={() => setFolderId(folder.id)} style={folder.taskId && folder.taskId === focusTaskId ? { borderLeftColor: "#00b0f0" } : undefined}>
+            <button key={folder.id} className="folder" onClick={() => setFolderId(folder.id)} style={folder.taskId && inTaskScope(folder.taskId, scope.ids) ? { borderLeftColor: "#00b0f0" } : undefined}>
               <span>
                 <strong>{folder.name}</strong>
                 <div className="muted">Created {fmt(folder.created)} · Modified {fmt(folder.modified)}</div>

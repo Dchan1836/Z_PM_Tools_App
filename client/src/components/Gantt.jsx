@@ -99,7 +99,7 @@ function barFor(row, origin, span) {
   return { left, width };
 }
 
-export function Gantt({ rows, today, onOpen, selected = [], onToggle }) {
+export function Gantt({ rows, today, onOpen, collapsed, onCollapse, selected = [], onToggle }) {
   const dates = rows.flatMap((row) => [parseDay(row.start), parseDay(row.end)]).filter(Boolean);
   if (!rows.length) return <p className="muted">Nothing to chart.</p>;
   if (!dates.length) {
@@ -114,6 +114,7 @@ export function Gantt({ rows, today, onOpen, selected = [], onToggle }) {
     ? ((dayNumber(todayDate) - origin + 0.5) / scale.span) * 100
     : null;
   const track = Math.max(scale.span * scale.dayWidth, 520);
+  const collapsedSet = collapsed instanceof Set ? collapsed : new Set(collapsed || []);
 
   return (
     <div className="gantt" style={{ "--gantt-track": `${track}px` }}>
@@ -131,6 +132,17 @@ export function Gantt({ rows, today, onOpen, selected = [], onToggle }) {
           return (
             <div className="gantt-row" key={row.id}>
               <div className={`gantt-name ${assignmentClass(row.assignment) || ""}`} style={{ paddingLeft: 10 + Math.min(row.depth || 0, 6) * 16 }}>
+                {onCollapse && row.hasChildren ? (
+                  <button
+                    type="button"
+                    className="tree-toggle-btn"
+                    aria-expanded={!collapsedSet.has(row.id)}
+                    aria-label={collapsedSet.has(row.id) ? `Expand ${row.name}` : `Collapse ${row.name}`}
+                    onClick={() => onCollapse(row.id)}
+                  >
+                    {collapsedSet.has(row.id) ? "▸" : "▾"}
+                  </button>
+                ) : onCollapse ? <span className="tree-toggle-spacer" /> : null}
                 {onToggle ? (
                   <input
                     type="checkbox"
