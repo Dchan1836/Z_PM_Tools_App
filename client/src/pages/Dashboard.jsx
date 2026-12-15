@@ -14,8 +14,22 @@ export default function Dashboard() {
   const sites = sitesOf(state.org);
   const visns = visnsOf(state.org);
   const pillars = [...new Set(state.tasks.map((task) => task.pillar).filter(Boolean))].sort();
-  const [filters, setFilters] = useState({ show: "top", wave: "", site: "", pillar: "" });
+  const [filters, setFilters] = useState({ show: "top", visn: "", wave: "", site: "", pillar: "" });
   const [drill, setDrill] = useState(null);
+
+  const waveOptions = useMemo(() => {
+    if (!filters.visn) return state.org.waves;
+    const waveIds = new Set(visns.filter((visn) => visn.id === filters.visn).map((visn) => visn.waveId));
+    return state.org.waves.filter((wave) => waveIds.has(wave.id));
+  }, [state.org.waves, visns, filters.visn]);
+
+  const siteOptions = useMemo(() => {
+    return sites.filter((site) => {
+      if (filters.visn && site.visnId !== filters.visn) return false;
+      if (filters.wave && site.waveId !== filters.wave) return false;
+      return true;
+    });
+  }, [sites, filters.visn, filters.wave]);
 
   const chartTasks = useMemo(
     () => state.tasks.filter((task) => matchChartTasks(task, filters, state.me?.id)),
@@ -31,10 +45,28 @@ export default function Dashboard() {
     if (drill.value === "all") return expandTaskTree(state.tasks, chartTasks);
     return chartTasks.filter((task) => task.bucket === drill.value);
   }, [state.tasks, chartTasks, drill]);
-  const scopeLabel = showLabel(filters.show, visns);
+  const siteBoards = useMemo(() => groupTasksBySite(boardTasks, sites), [boardTasks, sites]);
+  const scopeLabel = scopeLabelFor(filters, visns);
 
   function updateFilters(patch) {
-    setFilters((current) => ({ ...current, ...patch }));
+    setFilters((current) => {
+      const next = { ...current, ...patch };
+      if ("visn" in patch) {
+        const visnSites = sites.filter((site) => !patch.visn || site.visnId === patch.visn);
+        if (next.site && !visnSites.some((site) => site.id === next.site)) next.site = "";
+        const visnWaves = new Set(visnSites.map((site) => site.waveId));
+        if (next.wave && patch.visn && !visnWaves.has(next.wave)) next.wave = "";
+      }
+      if ("wave" in patch && next.site) {
+        const waveSites = sites.filter((site) => {
+          if (next.visn && site.visnId !== next.visn) return false;
+          if (patch.wave && site.waveId !== patch.wave) return false;
+          return true;
+        });
+        if (!waveSites.some((site) => site.id === next.site)) next.site = "";
+      }
+      return next;
+    });
     setDrill(null);
   }
 
@@ -55,32 +87,37 @@ export default function Dashboard() {
         </div>
       </div>
       <div className="filters">
-        <label>Show
-          <select value={filters.show} onChange={(event) => updateFilters({ show: event.target.value })}>
-            <option value="top">Top-level tasks</option>
-            <option value="mine">My tasks</option>
-            <option value="all">All tasks</option>
+        <label>VISN
+          <select value={filters.visn} onChange={(event) => updateFilters({ visn: event.target.value })}>
+            <option value="">All VISNs</option>
             {visns.map((visn) => (
-              <option key={visn.id} value={`visn:${visn.id}`}>VISN {visn.name} tasks</option>
+              <option key={visn.id} value={visn.id}>VISN {visn.name}</option>
             ))}
           </select>
         </label>
         <label>Wave
           <select value={filters.wave} onChange={(event) => updateFilters({ wave: event.target.value })}>
             <option value="">All waves</option>
-            {state.org.waves.map((wave) => <option key={wave.id} value={wave.id}>Wave {wave.name}</option>)}
+            {waveOptions.map((wave) => <option key={wave.id} value={wave.id}>Wave {wave.name}</option>)}
           </select>
         </label>
         <label>Site
           <select value={filters.site} onChange={(event) => updateFilters({ site: event.target.value })}>
             <option value="">All sites</option>
-            {sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
+            {siteOptions.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
           </select>
         </label>
         <label>Pillar
           <select value={filters.pillar} onChange={(event) => updateFilters({ pillar: event.target.value })}>
             <option value="">All pillars</option>
             {pillars.map((pillar) => <option key={pillar}>{pillar}</option>)}
+          </select>
+        </label>
+        <label>Show
+          <select value={filters.show} onChange={(event) => updateFilters({ show: event.target.value })}>
+            <option value="top">Top-level tasks</option>
+            <option value="mine">My tasks</option>
+            <option value="all">All tasks</option>
           </select>
         </label>
       </div>
@@ -92,7 +129,7 @@ export default function Dashboard() {
         </p>
         <div className="pie-body dash-status-pie">
           <Donut
-            key={filters.show}
+            key={`${filters.visn}-${filters.wave}-${filters.site}-${filters.pillar}-${filters.show}`}
             slices={slices}
             total={chartTasks.length}
             active={active}
@@ -120,11 +157,29 @@ export default function Dashboard() {
           <div className="page-head">
             <div>
               <h2 style={{ color: "#305496" }}>{scopeLabel} — {drill.label}</h2>
-              <p className="muted">Same Master Project view and actions for the tasks in this slice.</p>
+              <p className="muted">One Master Project table per site for the tasks in this slice.</p>
             </div>
             <button className="btn ghost" onClick={() => setDrill(null)}>Back to chart</button>
           </div>
-          <MasterPlanBoard key={`${filters.show}-${drill.value}`} tasks={boardTasks} />
+          {siteBoards.length === 0 ? (
+            <p className="muted">No tasks in this slice.</p>
+          ) : siteBoards.map((board) => (
+            <article key={board.key} className="dash-site-board">
+              <div className="page-head" style={{ marginBottom: 8 }}>
+                <div>
+                  <h3 style={{ color: "#305496", margin: 0 }}>{board.label}</h3>
+                  <p className="muted" style={{ margin: "4px 0 0" }}>
+                    {board.tasks.length} task{board.tasks.length === 1 ? "" : "s"}
+                    {board.meta ? ` · ${board.meta}` : ""}
+                  </p>
+                </div>
+              </div>
+              <MasterPlanBoard
+                key={`${filters.visn}-${filters.wave}-${filters.site}-${filters.pillar}-${filters.show}-${drill.value}-${board.key}`}
+                tasks={board.tasks}
+              />
+            </article>
+          ))}
         </div>
       ) : null}
     </section>
@@ -199,25 +254,52 @@ function countSlices(tasks, valueOf, catalog) {
   }));
 }
 
-function showLabel(show, visns) {
-  if (show === "mine") return "My tasks";
-  if (show === "all") return "All tasks";
-  if (String(show || "").startsWith("visn:")) {
-    const id = show.slice(5);
-    const visn = visns.find((item) => item.id === id);
-    return visn ? `VISN ${visn.name} tasks` : "VISN tasks";
+function scopeLabelFor(filters, visns) {
+  const parts = [];
+  if (filters.visn) {
+    const visn = visns.find((item) => item.id === filters.visn);
+    parts.push(visn ? `VISN ${visn.name}` : "VISN");
   }
-  return "Top-level tasks";
+  if (filters.show === "mine") parts.push("my tasks");
+  else if (filters.show === "all") parts.push("all tasks");
+  else parts.push("top-level tasks");
+  return parts.join(" · ").replace(/^./, (ch) => ch.toUpperCase());
+}
+
+/** One board per site, ordered by org site list; tasks with no site last. */
+function groupTasksBySite(tasks, orgSites) {
+  const byKey = new Map();
+  for (const task of tasks) {
+    const key = task.siteId || "__none__";
+    if (!byKey.has(key)) byKey.set(key, []);
+    byKey.get(key).push(task);
+  }
+  const boards = [];
+  for (const site of orgSites) {
+    const rows = byKey.get(site.id);
+    if (!rows?.length) continue;
+    byKey.delete(site.id);
+    const meta = [site.visnName ? `VISN ${site.visnName}` : "", site.waveName ? `Wave ${site.waveName}` : ""]
+      .filter(Boolean)
+      .join(" · ");
+    boards.push({ key: site.id, label: site.name, meta, tasks: rows });
+  }
+  for (const [key, rows] of byKey) {
+    if (!rows.length) continue;
+    const label = key === "__none__"
+      ? "No site"
+      : (rows[0].siteName || "Unknown site");
+    const meta = rows[0].visnName ? `VISN ${rows[0].visnName}` : "";
+    boards.push({ key, label, meta, tasks: rows });
+  }
+  return boards;
 }
 
 function matchChartTasks(task, filters, userId) {
   const show = filters.show || "top";
   if (show === "top" && (task.level || 0) !== 0) return false;
   if (show === "mine" && task.ownerId !== userId) return false;
-  if (String(show).startsWith("visn:")) {
-    const visnId = show.slice(5);
-    if (task.visnId !== visnId) return false;
-  }
+  if (filters.visn && task.visnId !== filters.visn) return false;
   if (filters.wave && task.waveId !== filters.wave) return false;
   if (filters.site && task.siteId !== filters.site) return false;
   if (filters.pillar && task.pillar !== filters.pillar) return false;
