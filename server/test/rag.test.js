@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { answerProjectQuestion, clearRetrievalCache } from "../src/rag.js";
+import { siteMatch } from "../src/roster.js";
 import { createSeed } from "../src/seed.js";
 import { createMockLlm } from "./mockLlm.js";
+
+const siteWord = siteMatch.token[0].toUpperCase() + siteMatch.token.slice(1);
 
 function project() {
   return structuredClone(createSeed());
@@ -39,7 +42,7 @@ test("a workflow request opens a review draft with directory ids", async () => {
   const db = project();
   const llm = createMockLlm();
   const result = await answerProjectQuestion({
-    question: "Create a workflow named Badge pickup at Portland in Training. Tasks: Print badges owned by Harry Leggs, then Hand out badges owned by Sally Nguyen. Dates 2026-12-01 to 2026-12-15.",
+    question: "Create a workflow named Badge pickup at " + siteWord + " in Training. Tasks: Print badges owned by Harry Leggs, then Hand out badges owned by Sally Nguyen. Dates 2026-12-01 to 2026-12-15.",
     db,
     user: steve(db),
     client: llm,
@@ -47,7 +50,7 @@ test("a workflow request opens a review draft with directory ids", async () => {
 
   assert.equal(result.intent, "workflow");
   assert.equal(result.workflow.name, "Badge pickup");
-  assert.equal(result.workflow.siteId, "portland");
+  assert.equal(result.workflow.siteId, siteMatch.siteId);
   assert.equal(result.workflow.pillar, "Training");
   assert.equal(result.workflow.plannedStart, "2026-12-01");
   assert.equal(result.workflow.plannedEnd, "2026-12-15");
@@ -61,7 +64,7 @@ test("a workflow request opens a review draft with directory ids", async () => {
 test("a workflow task with no owner is assigned to the person who asked", async () => {
   const db = project();
   const result = await answerProjectQuestion({
-    question: "Create a workflow named Badge pickup at Portland in Training. Tasks: Print badges, then Hand out badges owned by Sally Nguyen. Dates 2026-12-01 to 2026-12-15.",
+    question: "Create a workflow named Badge pickup at " + siteWord + " in Training. Tasks: Print badges, then Hand out badges owned by Sally Nguyen. Dates 2026-12-01 to 2026-12-15.",
     db,
     user: steve(db),
     client: createMockLlm(),
@@ -96,7 +99,7 @@ test("someone who cannot edit the plan does not get a workflow draft", async () 
   const db = project();
   const harry = db.users.find((user) => user.id === "u-harry");
   const result = await answerProjectQuestion({
-    question: "Create a workflow named Badge pickup at Portland in Training. Tasks: Print badges owned by Harry Leggs. Dates 2026-12-01 to 2026-12-02.",
+    question: "Create a workflow named Badge pickup at " + siteWord + " in Training. Tasks: Print badges owned by Harry Leggs. Dates 2026-12-01 to 2026-12-02.",
     db,
     user: harry,
     client: createMockLlm(),
@@ -111,7 +114,7 @@ test("a tracker request opens a review draft with directory ids", async () => {
   const db = project();
   const llm = createMockLlm();
   const result = await answerProjectQuestion({
-    question: "Create a tracker named Badge pickup at Portland in Training. Steps: Print badges owned by Harry Leggs, then Hand out badges owned by Sally Nguyen. Dates 2026-12-01 to 2026-12-15.",
+    question: "Create a tracker named Badge pickup at " + siteWord + " in Training. Steps: Print badges owned by Harry Leggs, then Hand out badges owned by Sally Nguyen. Dates 2026-12-01 to 2026-12-15.",
     db,
     user: steve(db),
     client: llm,
@@ -119,7 +122,7 @@ test("a tracker request opens a review draft with directory ids", async () => {
 
   assert.equal(result.intent, "tracker");
   assert.equal(result.tracker.name, "Badge pickup");
-  assert.equal(result.tracker.siteId, "portland");
+  assert.equal(result.tracker.siteId, siteMatch.siteId);
   assert.equal(result.tracker.pillar, "Training");
   assert.equal(result.tracker.plannedStart, "2026-12-01");
   assert.equal(result.tracker.plannedEnd, "2026-12-15");
@@ -133,7 +136,7 @@ test("a tracker request opens a review draft with directory ids", async () => {
 test("a tracker step with no owner is assigned to the person who asked", async () => {
   const db = project();
   const result = await answerProjectQuestion({
-    question: "Create a tracker named Badge pickup at Portland in Training. Steps: Print badges, then Hand out badges owned by Sally Nguyen. Dates 2026-12-01 to 2026-12-15.",
+    question: "Create a tracker named Badge pickup at " + siteWord + " in Training. Steps: Print badges, then Hand out badges owned by Sally Nguyen. Dates 2026-12-01 to 2026-12-15.",
     db,
     user: steve(db),
     client: createMockLlm(),
@@ -151,7 +154,7 @@ test("someone who cannot edit trackers does not get a tracker draft", async () =
   const db = project();
   const harry = db.users.find((user) => user.id === "u-harry");
   const result = await answerProjectQuestion({
-    question: "Create a tracker named Badge pickup at Portland in Training. Steps: Print badges owned by Harry Leggs. Dates 2026-12-01 to 2026-12-02.",
+    question: "Create a tracker named Badge pickup at " + siteWord + " in Training. Steps: Print badges owned by Harry Leggs. Dates 2026-12-01 to 2026-12-02.",
     db,
     user: harry,
     client: createMockLlm(),

@@ -1,0 +1,58 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "Debug current test file",
+      "cwd": "${workspaceFolder}/server",
+      "program": "${file}",
+      "runtimeArgs": [
+        "--test",
+        "--test-reporter",
+        "spec",
+        "--import",
+        "./test/setup.js"
+      ],
+      "console": "integratedTerminal",
+      "autoAttachChildProcesses": true,
+      "skipFiles": ["<node_internals>/**"]
+    },
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "Debug selected test",
+      "cwd": "${workspaceFolder}/server",
+      "program": "${file}",
+      "runtimeArgs": [
+        "--test",
+        "--test-reporter",
+        "spec",
+        "--import",
+        "./test/setup.js",
+        "--test-name-pattern",
+        "${selectedText}"
+      ],
+      "console": "integratedTerminal",
+      "autoAttachChildProcesses": true,
+      "skipFiles": ["<node_internals>/**"]
+    },
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "Debug API",
+      "cwd": "${workspaceFolder}/server",
+      "program": "${workspaceFolder}/server/src/index.js",
+      "console": "integratedTerminal",
+      "skipFiles": ["<node_internals>/**"]
+    },
+    {
+      "type": "chrome",
+      "request": "launch",
+      "name": "Debug client",
+      "url": "http://localhost:5174",
+      "webRoot": "${workspaceFolder}/client",
+      "sourceMaps": true
+    }
+  ]
+}

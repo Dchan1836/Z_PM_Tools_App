@@ -1,14 +1,15 @@
-/** Sample organization, schedule, meetings, and trackers from Z_PM_Tool.xlsx. */
+/** RISE VISN 1 and 2 roster, with the sample plan merged onto real facilities. */
 import { extraDecisions, extraMeetings } from "./extraMeetings.js";
+import { WAVE_ID, anchors, org as riseOrg } from "./roster.js";
 
 const owner = (id) => id;
 
 function task(partial) {
   return {
     level: 0,
-    waveId: "wA",
-    visnId: "v1",
-    siteId: "portland",
+    waveId: WAVE_ID,
+    visnId: anchors.primary.visnId,
+    siteId: anchors.primary.id,
     area: "Change Management",
     specialty: "",
     actualStart: "",
@@ -73,7 +74,7 @@ export function createSeed() {
       pillar: "Temp Space",
       area: "Technical",
       specialty: "Facilities",
-      name: "South Portland - Execute Lease",
+      name: `${anchors.primary.system} - Execute Lease`,
       ownerId: "u-harry",
       plannedStart: "2026-11-08",
       actualStart: "2026-11-03",
@@ -169,7 +170,7 @@ export function createSeed() {
       pillar: "Technical - Temp Space",
       area: "Technical",
       specialty: "Facilities",
-      name: "South Portland - Cabling prep",
+      name: `${anchors.primary.system} - Cabling prep`,
       ownerId: "u-dusty",
       plannedStart: "2026-11-11",
       actualStart: "2026-11-04",
@@ -252,7 +253,7 @@ export function createSeed() {
       pillar: "Technical - Temp Space",
       area: "Technical",
       specialty: "Facilities",
-      name: "South Portland - VA Network setup",
+      name: `${anchors.primary.system} - VA Network setup`,
       ownerId: "u-jerry",
       plannedStart: "2026-11-24",
       actualStart: "2026-11-24",
@@ -269,7 +270,7 @@ export function createSeed() {
       plannedStart: "2026-12-05",
       plannedEnd: "2026-12-07",
       inReport: true,
-      siteId: "eugene",
+      siteId: anchors.visn1Other.id,
     }),
     task({
       id: "t14",
@@ -409,8 +410,8 @@ export function createSeed() {
       ownerId: "",
       plannedStart: "2026-12-19",
       plannedEnd: "2027-01-18",
-      siteId: "seattle",
-      visnId: "v2",
+      siteId: anchors.visn2.id,
+      visnId: anchors.visn2.visnId,
     }),
     task({
       id: "t28",
@@ -462,7 +463,7 @@ export function createSeed() {
     }),
     task({
       id: "t33",
-      pillar: "Technical - Care Aware - PDX",
+      pillar: "Technical - Care Aware",
       area: "Technical",
       specialty: "Devices",
       name: "MDI Connectivity Engine Term Server Connectivity",
@@ -473,7 +474,7 @@ export function createSeed() {
     }),
     task({
       id: "t34",
-      pillar: "Technical - Care Aware - PDX",
+      pillar: "Technical - Care Aware",
       area: "Technical",
       specialty: "Devices",
       name: "Vitals Link Parameter Validation",
@@ -484,7 +485,7 @@ export function createSeed() {
     }),
     task({
       id: "t35",
-      pillar: "Technical - Care Aware - PDX",
+      pillar: "Technical - Care Aware",
       area: "Technical",
       specialty: "Devices",
       name: "724 Access Viewer Solution install",
@@ -495,7 +496,7 @@ export function createSeed() {
     }),
     task({
       id: "t36",
-      pillar: "Technical - End Point Integration - PDX",
+      pillar: "Technical - End Point Integration",
       area: "Technical",
       specialty: "Devices",
       name: "Install devices (Devices Peripherals, PCs)",
@@ -506,7 +507,7 @@ export function createSeed() {
     }),
     task({
       id: "t37",
-      pillar: "Technical - End Point Integration - PDX",
+      pillar: "Technical - End Point Integration",
       area: "Technical",
       specialty: "Printers",
       name: "Printer Build and Test",
@@ -517,22 +518,22 @@ export function createSeed() {
     }),
     task({
       id: "t38",
-      pillar: "Technical - End Point Integration - PDX",
+      pillar: "Technical - End Point Integration",
       area: "Technical",
       specialty: "Scanners",
       name: "Barcode Scanner Calibration",
       ownerId: "u-harry",
       plannedStart: "2026-12-30",
       plannedEnd: "2027-01-25",
-      siteId: "spokane",
-      visnId: "v2",
+      siteId: anchors.visn2Other.id,
+      visnId: anchors.visn2Other.visnId,
       assignmentStatus: "pending",
       negotiable: true,
       inReport: true,
     }),
     task({
       id: "t39",
-      pillar: "Technical - End Point Integration - PDX",
+      pillar: "Technical - End Point Integration",
       area: "Technical",
       specialty: "Devices",
       name: "Tracking Board Testing and Validation",
@@ -543,7 +544,7 @@ export function createSeed() {
     }),
     task({
       id: "t40",
-      pillar: "Technical - End Point Integration - PDX",
+      pillar: "Technical - End Point Integration",
       area: "Technical",
       specialty: "Devices",
       name: "EPI IV Testing, Training & Hardware Validation",
@@ -554,7 +555,7 @@ export function createSeed() {
     }),
     task({
       id: "t41",
-      pillar: "Technical - Image Migration - PDX",
+      pillar: "Technical - Image Migration",
       area: "Technical",
       specialty: "Imaging",
       name: "Cerner to perform Rapid Migration from Source Systems (Extraction DICOM)",
@@ -565,45 +566,48 @@ export function createSeed() {
     }),
     task({
       id: "t42",
-      pillar: "Technical - Care Aware - VAN",
+      pillar: "Technical - Care Aware",
       area: "Technical",
       specialty: "Devices",
       name: "Vitals Link (Welch Allyn NCE) (Connectivity) (Enclave)",
       ownerId: "u-rick",
       plannedStart: "2027-01-03",
       plannedEnd: "2027-02-01",
-      siteId: "seattle",
-      visnId: "v2",
+      siteId: anchors.visn2.id,
+      visnId: anchors.visn2.visnId,
       inReport: true,
     }),
     task({
       id: "t43",
-      pillar: "Technical - Care Aware - VAN",
+      pillar: "Technical - Care Aware",
       area: "Technical",
       specialty: "Devices",
       name: "CareAware MDI/BMDI/VL Install & Validation",
       ownerId: "",
       plannedStart: "2027-01-04",
       plannedEnd: "2027-02-02",
-      siteId: "tacoma",
-      visnId: "v2",
+      siteId: anchors.visn2Third.id,
+      visnId: anchors.visn2Third.visnId,
     }),
     task({
       id: "t44",
-      pillar: "Technical - Care Aware - VAN",
+      pillar: "Technical - Care Aware",
       area: "Technical",
       specialty: "Devices",
       name: "VL Parameter Testing",
       ownerId: "",
       plannedStart: "2027-01-05",
       plannedEnd: "2027-02-03",
-      siteId: "seattle",
-      visnId: "v2",
+      siteId: anchors.visn2.id,
+      visnId: anchors.visn2.visnId,
     }),
   ];
 
   // Planned end before planned start on "Call Landlord" is how the sheet is dated
   // (start in December, end in November). Leave it so Late / window rules stay visible.
+
+  const rollout = readinessFor(riseOrg);
+  tasks.push(...rollout.tasks);
 
   const printerRows = [
     row("p1", { num: "1", room: "Nurse Station", nr: "New", type: "Laser", configured: "Yes", configDate: "2026-11-17", deployed: "Yes", comments: "Live" }),
@@ -755,43 +759,16 @@ export function createSeed() {
 
   return {
     users,
-    org: {
-      waves: [
-        {
-          id: "wA",
-          name: "A",
-          visns: [
-            {
-              id: "v1",
-              name: "1",
-              sites: [
-                { id: "portland", name: "Portland" },
-                { id: "eugene", name: "Eugene" },
-                { id: "roseburg", name: "Roseburg" },
-              ],
-            },
-            {
-              id: "v2",
-              name: "2",
-              sites: [
-                { id: "seattle", name: "Seattle" },
-                { id: "spokane", name: "Spokane" },
-                { id: "tacoma", name: "Tacoma" },
-              ],
-            },
-          ],
-        },
-      ],
-    },
+    org: riseOrg,
     project: {
       id: "prj-1",
-      name: "VISN 20 EHR Deployment",
-      waveId: "wA",
-      visnId: "v1",
-      siteId: "portland",
-      startDate: "2026-11-04",
-      endDate: "2027-02-03",
-      siteDetail: "Portland VA Medical Center — South Portland campus",
+      name: "VA RISE VISN 1 and 2",
+      waveId: WAVE_ID,
+      visnId: anchors.primary.visnId,
+      siteId: anchors.primary.id,
+      startDate: "2026-11-03",
+      endDate: "2027-02-05",
+      siteDetail: `${anchors.primary.name} (${anchors.primary.system}) is the home site. The roster covers every VISN 1 and VISN 2 facility, with health service area, VA healthcare system, and site category.`,
       leadership: "Steve Khan",
       revisedAt: "2026-11-24T16:00:00.000Z",
     },
@@ -800,11 +777,11 @@ export function createSeed() {
       {
         id: "view-harry",
         userId: "u-harry",
-        name: "My Portland technical work",
+        name: `My ${anchors.primary.system} technical work`,
         filters: {
-          waves: ["wA"],
-          visns: ["v1"],
-          sites: ["portland"],
+          waves: [WAVE_ID],
+          visns: [anchors.primary.visnId],
+          sites: [anchors.primary.id],
           areas: ["Technical"],
           specialties: [],
           owners: ["u-harry"],
@@ -814,7 +791,7 @@ export function createSeed() {
     prefs: {
       "u-harry": {
         panels: [
-          { kind: "site", id: "portland" },
+          { kind: "site", id: anchors.primary.id },
           { kind: "pillar", id: "Training" },
         ],
       },
@@ -867,6 +844,7 @@ export function createSeed() {
         ],
       },
       ...extraMeetings,
+      ...rollout.meetings,
       {
         id: "mtg-upload",
         title: "Steering-committee-notes.pdf",
@@ -958,6 +936,7 @@ export function createSeed() {
         status: "Resolved",
         notes: [{ id: "n2", date: "2026-11-20", text: "Package received and filed.", authorId: "u-harry" }],
       },
+      ...rollout.issues,
     ],
     reports: [
       {
@@ -1001,3 +980,151 @@ function deviceRow(id, item, test1, test2, test3) {
 
 export const DEMO_PASSWORD = "demo";
 void owner;
+
+function shiftIso(iso, days) {
+  const [year, month, day] = iso.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+/** One short readiness package per healthcare system that does not already hold the detailed plan. */
+function readinessFor(org) {
+  const owners = ["u-bill", "u-harry", "u-john", "u-ivana", "u-jean", "u-dusty", "u-misty", "u-sally", "u-jerry", "u-rick", "u-kent", "u-oren"];
+  const pillars = [
+    ["Change Management", "Change Management", ""],
+    ["Training", "Training", ""],
+    ["Technical", "Technical", "Facilities"],
+  ];
+  const steps = ["Assess current state", "Prepare space and devices", "Confirm go-live readiness"];
+  const modes = [
+    { start: "2026-11-03", end: "2026-11-21", actual: true, done: true, status: "accepted", percent: 100 },
+    { start: "2026-11-10", end: "2026-12-04", actual: true, done: false, status: "accepted", percent: 35 },
+    { start: "2026-12-01", end: "2027-01-20", actual: true, done: false, status: "accepted", percent: 50 },
+    { start: "2027-01-11", end: "2027-02-05", actual: false, done: false, status: "pending", percent: null },
+  ];
+  const occupied = new Set([anchors.primary.id, anchors.visn2.id, anchors.visn2Third.id]);
+  const tasks = [];
+  const issues = [];
+  const meetings = [];
+  const met = new Set();
+  let index = 0;
+
+  for (const wave of org.waves) {
+    for (const visn of wave.visns) {
+      const systems = new Map();
+      for (const site of visn.sites) {
+        if (!systems.has(site.system)) systems.set(site.system, []);
+        systems.get(site.system).push(site);
+      }
+      for (const [system, sites] of systems) {
+        const home = sites.find((site) => site.category === "VAMC") || sites[0];
+        if (occupied.has(home.id)) continue;
+        const mode = modes[index % modes.length];
+        const bump = index % 5;
+        const start = shiftIso(mode.start, bump);
+        const end = shiftIso(mode.end, bump);
+        const ownerId = owners[index % owners.length];
+        const [pillar, area, specialty] = pillars[index % pillars.length];
+        const parentId = `t-rise-${index}`;
+        tasks.push(task({
+          id: parentId,
+          pillar,
+          area,
+          specialty,
+          name: `${system} RISE readiness`,
+          ownerId,
+          waveId: wave.id,
+          visnId: visn.id,
+          siteId: home.id,
+          plannedStart: start,
+          plannedEnd: end,
+          actualStart: mode.actual ? start : "",
+          actualEnd: mode.done ? end : "",
+          percentComplete: mode.percent,
+          assignmentStatus: mode.status,
+          negotiable: mode.status === "pending",
+          inReport: index % 4 === 2,
+          comments: index % 4 === 1 ? [{
+            id: `c-rise-${index}`,
+            at: "2026-12-08",
+            authorId: ownerId,
+            text: `${system} is still open past the planned end. The home site is ${home.name}.`,
+          }] : [],
+        }));
+        steps.forEach((step, stepIndex) => {
+          const stepStart = shiftIso(start, stepIndex * 6);
+          const stepEnd = stepIndex === steps.length - 1 ? end : shiftIso(start, (stepIndex + 1) * 6);
+          const plannedEnd = stepEnd < stepStart ? end : stepEnd;
+          const started = mode.actual && stepStart <= "2026-12-15";
+          const finished = mode.done || (index % 4 === 1 && stepIndex === 0);
+          tasks.push(task({
+            id: `${parentId}-${stepIndex}`,
+            level: 1,
+            pillar,
+            area,
+            specialty,
+            name: step,
+            ownerId,
+            waveId: wave.id,
+            visnId: visn.id,
+            siteId: home.id,
+            plannedStart: stepStart,
+            plannedEnd,
+            actualStart: started ? stepStart : "",
+            actualEnd: finished ? plannedEnd : "",
+            predecessorId: stepIndex ? `${parentId}-${stepIndex - 1}` : null,
+            assignmentStatus: "accepted",
+          }));
+        });
+        if (index % 8 === 1) {
+          issues.push({
+            id: `iss-rise-${index}`,
+            taskId: parentId,
+            title: `${system} readiness slipped`,
+            description: `${home.name} is past the planned readiness date.`,
+            priority: "High",
+            deadline: end,
+            ownerId,
+            resolutionDate: "",
+            status: "Open",
+            notes: [{ id: `n-rise-${index}`, date: "2026-12-08", text: "Dates were not recovered in the last review.", authorId: ownerId }],
+          });
+        }
+        if (!met.has(visn.id)) {
+          met.add(visn.id);
+          meetings.push({
+            id: `mtg-rise-${visn.id}`,
+            title: `VISN ${visn.name} readiness huddle`,
+            date: "2026-12-10",
+            time: "9AM to 9:30AM",
+            facilitatorId: "u-steve",
+            participantIds: ["u-steve", ownerId],
+            taskId: parentId,
+            isTemplate: false,
+            source: "internal",
+            fileName: "",
+            ownerEmail: "steve@zpm.local",
+            agenda: [{
+              id: `ag-rise-${visn.id}`,
+              topic: `${system} go-live window`,
+              ownerId,
+              time: "20 Min",
+              notes: `${system} is the first healthcare system on the VISN ${visn.name} readiness list. Home site: ${home.name}.`,
+              isDecision: false,
+              actions: [{
+                id: `ai-rise-${visn.id}`,
+                action: `Confirm the ${system} site list`,
+                ownerId,
+                due: "2026-12-18",
+                actualEnd: "",
+              }],
+            }],
+          });
+        }
+        index += 1;
+      }
+    }
+  }
+  return { tasks, issues, meetings };
+}

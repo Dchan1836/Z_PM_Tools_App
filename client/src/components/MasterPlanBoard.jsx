@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { assignmentClass, can, fmt, statusClass } from "../format.js";
+import TaskEditDialog from "./TaskEditDialog.jsx";
 import { Modal, PeopleSelect, Sheet, SortButton, useSort } from "./ui.jsx";
 import { Gantt, PlanViewToggle, usePlanView } from "./Gantt.jsx";
 import { useGo, useProject, useRun } from "../store/hooks.js";
@@ -16,9 +17,11 @@ export default function MasterPlanBoard({ tasks, initialTaskId = "" }) {
   const [detail, setDetail] = useState(
     initialTaskId ? state.tasks.find((task) => task.id === initialTaskId) || null : null,
   );
+  const [editId, setEditId] = useState(initialTaskId || "");
   const [shiftDays, setShiftDays] = useState(5);
   const [planView, setPlanView] = usePlanView();
   const { sort, toggle: sortBy, ordered } = useSort();
+  const editing = editId ? state.tasks.find((task) => task.id === editId) || null : null;
 
   const parentsWithChildren = useMemo(() => {
     const parents = new Set();
@@ -34,7 +37,7 @@ export default function MasterPlanBoard({ tasks, initialTaskId = "" }) {
     if (!query.trim()) return tasks;
     const needle = query.trim().toLowerCase();
     return tasks.filter((task) => {
-      const hay = `${task.name} ${task.pillar} ${task.ownerName} ${task.status} ${task.siteName}`.toLowerCase();
+      const hay = `${task.name} ${task.pillar} ${task.ownerName} ${task.status} ${task.siteName} ${task.systemName || ""} ${task.siteCategory || ""}`.toLowerCase();
       return hay.includes(needle);
     });
   }, [tasks, query]);
@@ -43,7 +46,11 @@ export default function MasterPlanBoard({ tasks, initialTaskId = "" }) {
     return filtered.filter((task) => !isCollapsedAway(task, collapsed, tasksById));
   }, [filtered, collapsed, tasksById]);
 
-  const tableTasks = ordered(visibleTasks, taskColumn);
+  const tableTasks = ordered(visibleTasks, (task, key) => {
+    if (key === "level") return task.level || 0;
+    if (key === "actions") return actionColumn(task, state, editable);
+    return taskColumn(task, key);
+  });
 
   function toggleCollapse(id) {
     setCollapsed((current) => {
@@ -87,7 +94,7 @@ export default function MasterPlanBoard({ tasks, initialTaskId = "" }) {
       <div className="sheet-wrap">
         {planView === "gantt" ? (
           <Gantt
-            rows={visibleTasks.map((task) => ({
+            rows={tableTasks.map((task) => ({
               id: task.id,
               name: task.name,
               depth: task.level || 0,
@@ -100,13 +107,34 @@ export default function MasterPlanBoard({ tasks, initialTaskId = "" }) {
             today={state.today}
             collapsed={collapsed}
             onCollapse={toggleCollapse}
-            onOpen={(id) => setDetail(state.tasks.find((task) => task.id === id) || null)}
+            onOpen={(id) => { setDetail(state.tasks.find((task) => task.id === id) || null); setEditId(id); }}
+            onDatesChange={editable ? (id, dates) => run({ type: "updateTask", id, patch: { plannedStart: dates.start, plannedEnd: dates.end } }) : undefined}
+            sort={sort}
+            onSort={sortBy}
+            timelineSortKey="start"
+            columns={[
+              { key: "level", label: "Tree" },
+              { key: "actions", label: "Actions" },
+              { key: "window", label: "Task starts" },
+              { key: "pillar", label: "Pillar / Area" },
+              { key: "name", label: "Task" },
+              { key: "owner", label: "Task owner" },
+              { key: "start", label: "Start date" },
+              { key: "plannedStart", label: "Planned start" },
+              { key: "actualStart", label: "Actual start" },
+              { key: "end", label: "End date" },
+              { key: "plannedEnd", label: "Planned end" },
+              { key: "actualEnd", label: "Actual completion" },
+              { key: "status", label: "Status" },
+              { key: "percent", label: "Percent complete" },
+              { key: "lateStart", label: "Late start" },
+            ]}
           />
         ) : (
           <Sheet>
             <thead>
               <tr>
-                <th className="task" rowSpan={2} aria-label="Expand or collapse" />
+                <th className="task" rowSpan={2}><SortButton label="Tree" column="level" sort={sort} onSort={sortBy} /></th>
                 <th rowSpan={2}><SortButton label="Actions" column="actions" sort={sort} onSort={sortBy} /></th>
                 <th className="task" rowSpan={2}><SortButton label="Task starts" column="window" sort={sort} onSort={sortBy} /></th>
                 <th className="task" rowSpan={2}><SortButton label="Pillar / Area" column="pillar" sort={sort} onSort={sortBy} /></th>
@@ -132,6 +160,11 @@ export default function MasterPlanBoard({ tasks, initialTaskId = "" }) {
                 const mine = live.ownerId === state.me.id && live.assignmentStatus === "accepted";
                 const canPlan = editable;
                 const canActual = editable || mine;
+                const hasMeetings = state.meetings.some((item) => item.taskId === live.id);
+                const hasDocuments = state.folders.some((folder) => folder.taskId === live.id);
+                const hasReport = Boolean(live.inReport) || state.reports.some((report) => (report.taskIds || []).includes(live.id));
+                const hasTracker = Boolean(live.trackerId) || state.trackers.some((tracker) => tracker.taskId === live.id);
+                const hasIssues = state.issues.some((issue) => issue.taskId === live.id);
                 return (
                   <tr key={live.id} className={tone} style={detail?.id === live.id ? { outline: "2px solid #305496" } : undefined} onClick={() => setDetail(live)}>
                     <td className="tree-toggle" onClick={(event) => event.stopPropagation()}>
@@ -148,12 +181,13 @@ export default function MasterPlanBoard({ tasks, initialTaskId = "" }) {
                       ) : <span className="tree-toggle-spacer" />}
                     </td>
                     <td className="actions" onClick={(event) => event.stopPropagation()}>
+                      <button className="btn small navy" onClick={() => { setDetail(live); setEditId(live.id); }}>Edit</button>
                       {canPlan ? <button className="btn small" onClick={() => setAssignTask(live)}>Assign</button> : null}
-                      <button className="btn small" onClick={() => go("meetings", live.id)}>Meetings</button>
-                      <button className="btn small orange" onClick={() => go("documents", live.id)}>Documents</button>
-                      <button className="btn small deep" onClick={() => run({ type: "toggleReport", taskId: live.id })}>{live.inReport ? "In report" : "Add to report"}</button>
-                      <button className="btn small yellow" onClick={() => go("trackers", live.id)}>Tracker</button>
-                      <button className="btn small green" onClick={() => go("issues", live.id)}>Issues/Risks</button>
+                      {hasMeetings ? <button className="btn small" onClick={() => go("meetings", live.id)}>Meetings</button> : null}
+                      {hasDocuments ? <button className="btn small orange" onClick={() => go("documents", live.id)}>Documents</button> : null}
+                      {hasReport ? <button className="btn small deep" onClick={() => run({ type: "toggleReport", taskId: live.id })}>{live.inReport ? "In report" : "Add to report"}</button> : null}
+                      {hasTracker ? <button className="btn small yellow" onClick={() => go("trackers", live.id)}>Tracker</button> : null}
+                      {hasIssues ? <button className="btn small green" onClick={() => go("issues", live.id)}>Issues/Risks</button> : null}
                       <button className="btn small ghost" onClick={() => go("root", live.id)}>Root cause</button>
                     </td>
                     <td>{live.window}</td>
@@ -163,7 +197,7 @@ export default function MasterPlanBoard({ tasks, initialTaskId = "" }) {
                       ) : live.pillar}
                     </td>
                     <td className={`task-name indent-${Math.min(live.level || 0, 3)}`}>
-                      <button className="linkish" onClick={() => setDetail(live)}>{live.name}</button>
+                      <button className="linkish" onClick={() => { setDetail(live); setEditId(live.id); }}>{live.name}</button>
                       {live.predecessorName ? <div className="muted">after {live.predecessorName}</div> : null}
                     </td>
                     <td>{live.ownerName || "—"}</td>
@@ -187,12 +221,13 @@ export default function MasterPlanBoard({ tasks, initialTaskId = "" }) {
       {assignTask ? (
         <AssignDialog task={assignTask} users={state.users} onClose={() => setAssignTask(null)} run={run} />
       ) : null}
-      {detail ? (
-        <TaskDetail
-          task={state.tasks.find((item) => item.id === detail.id) || detail}
+      {editing ? (
+        <TaskEditDialog
+          key={editing.id}
+          task={editing}
           state={state}
           editable={editable}
-          onClose={() => setDetail(null)}
+          onClose={() => setEditId("")}
           run={run}
         />
       ) : null}
@@ -249,8 +284,22 @@ function taskColumn(task, key) {
   if (key === "status") return task.status;
   if (key === "percent") return task.percent;
   if (key === "lateStart") return task.lateStart;
-  if (key === "actions") return task.inReport ? "In report" : "";
   return "";
+}
+
+function actionColumn(task, state, editable) {
+  const live = state.tasks.find((item) => item.id === task.id) || task;
+  const labels = ["Edit"];
+  if (editable) labels.push("Assign");
+  if (state.meetings.some((item) => item.taskId === live.id)) labels.push("Meetings");
+  if (state.folders.some((folder) => folder.taskId === live.id)) labels.push("Documents");
+  if (live.inReport || state.reports.some((report) => (report.taskIds || []).includes(live.id))) {
+    labels.push(live.inReport ? "In report" : "Add to report");
+  }
+  if (live.trackerId || state.trackers.some((tracker) => tracker.taskId === live.id)) labels.push("Tracker");
+  if (state.issues.some((issue) => issue.taskId === live.id)) labels.push("Issues/Risks");
+  labels.push("Root cause");
+  return labels.join(" ");
 }
 
 function AssignDialog({ task, users, onClose, run }) {
@@ -296,44 +345,3 @@ function AssignDialog({ task, users, onClose, run }) {
   );
 }
 
-function TaskDetail({ task, state, editable, onClose, run }) {
-  const [text, setText] = useState("");
-  const [predecessorId, setPredecessorId] = useState(task.predecessorId || "");
-  return (
-    <Modal title={task.name} onClose={onClose}>
-      <p className="muted">{task.pillar} · {task.siteName} · {task.status}{task.assignmentStatus ? ` · ${task.assignmentStatus}` : ""}</p>
-      {task.assignmentStatus === "proposed" ? (
-        <div className="banner warn">
-          Proposed {fmt(task.proposedStart)} – {fmt(task.proposedEnd)}. {task.proposalComment}
-          {editable ? (
-            <div className="toolbar" style={{ marginTop: 8 }}>
-              <button className="btn" onClick={() => run({ type: "acceptProposal", taskId: task.id, accept: true })}>Accept new dates</button>
-              <button className="btn ghost" onClick={() => run({ type: "acceptProposal", taskId: task.id, accept: false })}>Keep original dates</button>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-      {editable ? (
-        <label className="field">Link to the task that must finish first
-          <select value={predecessorId} onChange={(event) => setPredecessorId(event.target.value)}>
-            <option value="">No link</option>
-            {state.tasks.filter((item) => item.id !== task.id).map((item) => (
-              <option key={item.id} value={item.id}>{item.name}</option>
-            ))}
-          </select>
-        </label>
-      ) : null}
-      {editable ? (
-        <button className="btn" style={{ marginTop: 8 }} onClick={() => run({ type: "linkTasks", id: task.id, predecessorId })}>Save link</button>
-      ) : null}
-      <h3 style={{ margin: "14px 0 6px" }}>Comments</h3>
-      {task.comments?.length ? task.comments.map((comment) => (
-        <p key={comment.id}><b>{fmt(comment.at)}</b> — {comment.text}</p>
-      )) : <p className="muted">No comments yet.</p>}
-      <div className="inline" style={{ marginTop: 8 }}>
-        <input className="search" value={text} onChange={(event) => setText(event.target.value)} placeholder="Add a comment" />
-        <button className="btn" onClick={async () => { const result = await run({ type: "addComment", taskId: task.id, text }); if (result?.state) setText(""); }}>Add</button>
-      </div>
-    </Modal>
-  );
-}

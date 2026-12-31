@@ -1,7 +1,7 @@
 /** Google-style project search: answer questions or build editable task views. */
 import OpenAI from "openai";
 import { todayISO } from "./logic.js";
-import { answerProjectQuestion } from "./rag.js";
+import { answerProjectQuestion, matchSiteId } from "./rag.js";
 import { present } from "./store.js";
 
 const CHAT_MODEL = () => process.env.OPENAI_MODEL || "gpt-6-luna";
@@ -244,7 +244,7 @@ async function parseViewWithLlm(query, db, user, client) {
     messages: [
       {
         role: "system",
-        content: `You turn a project search into either an editable task spreadsheet view or a normal question. Choose view when the user wants to see, list, filter, or work a set of tasks (for example late tasks, my tasks, Portland training tasks). Choose question for explanations, counts without a list, or open-ended Q&A. For view, fill filters from the request. owners are people names from the directory (or empty). mine=true when they mean themselves. unassigned=true when they want tasks with no owner. statuses are exact labels like Late, Complete, In Progress, Due Today, Committed, Unassigned. statusIncludes are substrings of status such as Late or Due. windows are 30, 60, or 90. pillars, areas, and sites must come from the directory lists. assignmentStatuses are accepted, pending, proposed, or rejected. text is a free-text name filter or empty. title is a short spreadsheet heading. ${directoryLines(db, user)}`,
+        content: `You turn a project search into either an editable task spreadsheet view or a normal question. Choose view when the user wants to see, list, filter, or work a set of tasks (for example late tasks, my tasks, training tasks at a named facility). Choose question for explanations, counts without a list, or open-ended Q&A. For view, fill filters from the request. owners are people names from the directory (or empty). mine=true when they mean themselves. unassigned=true when they want tasks with no owner. statuses are exact labels like Late, Complete, In Progress, Due Today, Committed, Unassigned. statusIncludes are substrings of status such as Late or Due. windows are 30, 60, or 90. pillars, areas, and sites must come from the directory lists. assignmentStatuses are accepted, pending, proposed, or rejected. text is a free-text name filter or empty. title is a short spreadsheet heading. ${directoryLines(db, user)}`,
       },
       { role: "user", content: query },
     ],
@@ -267,14 +267,9 @@ async function parseViewWithLlm(query, db, user, client) {
   }
 
   const siteIds = [];
-  for (const wave of db.org?.waves || []) {
-    for (const visn of wave.visns || []) {
-      for (const site of visn.sites || []) {
-        if ((parsed.sites || []).some((name) => String(name).toLowerCase() === String(site.name || "").toLowerCase())) {
-          siteIds.push(site.id);
-        }
-      }
-    }
+  for (const name of parsed.sites || []) {
+    const id = matchSiteId(db.org, name);
+    if (id) siteIds.push(id);
   }
 
   return {
@@ -310,7 +305,7 @@ export function taskMatchesSearch(task, filters, userId) {
   if (filters.sites?.length && !filters.sites.includes(task.siteId)) return false;
   if (filters.assignmentStatuses?.length && !filters.assignmentStatuses.includes(task.assignmentStatus)) return false;
   if (filters.text) {
-    const hay = `${task.name} ${task.pillar} ${task.area} ${task.specialty} ${task.ownerName} ${task.status} ${task.siteName}`.toLowerCase();
+    const hay = `${task.name} ${task.pillar} ${task.area} ${task.specialty} ${task.ownerName} ${task.status} ${task.siteName} ${task.systemName || ""} ${task.siteCategory || ""} ${task.hsa || ""}`.toLowerCase();
     if (!hay.includes(String(filters.text).toLowerCase())) return false;
   }
   return true;

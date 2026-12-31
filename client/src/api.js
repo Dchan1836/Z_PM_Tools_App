@@ -147,6 +147,10 @@ export function searchProject(query) {
   return request("/api/ai/search", { method: "POST", body: { query } });
 }
 
+export function suggestSearch(query, hints = []) {
+  return request("/api/ai/search/suggest", { method: "POST", body: { query, hints } });
+}
+
 export function draftMeeting(notes, { defaultOwner = false } = {}) {
   return request("/api/ai/meeting", { method: "POST", body: { notes, defaultOwner } });
 }

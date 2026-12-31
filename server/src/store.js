@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { createSeed } from "./seed.js";
+import { WAVE_ID } from "./roster.js";
 import {
   addDays,
   actionItemState,
@@ -221,6 +222,10 @@ export function present(state, user) {
       predecessorName: state.tasks.find((item) => item.id === task.predecessorId)?.name || "",
       percent,
       siteName: site?.name || "",
+      systemName: site?.system || "",
+      hsa: site?.hsa || "",
+      siteCategory: site?.category || "",
+      systemKey: site ? `${site.visnId}::${site.system || ""}` : "",
       visnName: site?.visnName || visns.get(task.visnId)?.name || "",
       waveName: site?.waveName || waves.get(task.waveId)?.name || "",
     };
@@ -280,9 +285,9 @@ function blankTask(partial) {
     specialty: "",
     name: "New task",
     ownerId: "",
-    waveId: "wA",
+    waveId: WAVE_ID,
     visnId: "v1",
-    siteId: "portland",
+    siteId: "",
     plannedStart: todayISO(),
     actualStart: "",
     plannedEnd: addDays(todayISO(), 7),
@@ -317,6 +322,11 @@ export async function resetDemo(user) {
   if (!can(user, "organization")) fail("Only a super admin can restore the sample project.");
   await persist(createSeed());
   return { state: present(db, user) };
+}
+
+/** Run one action on a state object. Does not write the database. */
+export function applyAction(state, user, action) {
+  return apply(state, user, action || {});
 }
 
 function apply(state, user, action) {
@@ -1372,8 +1382,17 @@ function saveOrg(state, user, action) {
       const site = host.sites.find((item) => item.id === action.id);
       if (!site) fail("Site not found");
       site.name = name;
+      if ("hsa" in action) site.hsa = String(action.hsa || "").trim();
+      if ("system" in action) site.system = String(action.system || "").trim();
+      if ("category" in action) site.category = String(action.category || "").trim();
     } else {
-      host.sites.push({ id: uid("s"), name });
+      host.sites.push({
+        id: uid("s"),
+        name,
+        hsa: String(action.hsa || "").trim(),
+        system: String(action.system || "").trim(),
+        category: String(action.category || "").trim(),
+      });
     }
   } else {
     fail("Unknown organization level.");

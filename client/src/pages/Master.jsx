@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { fmt } from "../format.js";
+import { fmt, siteLabel, systemsOf } from "../format.js";
 import { Modal } from "../components/ui.jsx";
 import MasterPlanBoard from "../components/MasterPlanBoard.jsx";
 import { useFocusTaskId, useProject, useRun } from "../store/hooks.js";
@@ -68,6 +68,16 @@ function ViewEditor({ state, current, onClose, onApply, run }) {
     setFilters({ ...filters, [key]: [...list] });
   }
 
+  function toggleSites(ids) {
+    const list = new Set(filters.sites || []);
+    const allOn = ids.every((id) => list.has(id));
+    for (const id of ids) {
+      if (allOn) list.delete(id);
+      else list.add(id);
+    }
+    setFilters({ ...filters, sites: [...list] });
+  }
+
   async function save(apply) {
     const result = await run({ type: "saveView", id: current?.id, name: name || "Saved view", filters });
     if (!result?.state) return;
@@ -78,9 +88,9 @@ function ViewEditor({ state, current, onClose, onApply, run }) {
 
   return (
     <Modal title="View" onClose={onClose} wide>
-      <p className="muted">Wave includes multiple VISNs. A VISN includes multiple sites. You can also slice by area, specialty, or owner — printers across every VISN, or scanners at two sites.</p>
+      <p className="muted">Wave contains VISNs. Each VISN contains healthcare systems, then facilities. You can also slice by area, specialty, or owner.</p>
       <label className="field" style={{ margin: "10px 0" }}>View name
-        <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Portland technical" />
+        <input value={name} onChange={(event) => setName(event.target.value)} placeholder="VA Albany technical" />
       </label>
       <div className="tree">
         {state.org.waves.map((wave) => (
@@ -89,14 +99,28 @@ function ViewEditor({ state, current, onClose, onApply, run }) {
               <label><input type="checkbox" checked={filters.waves.includes(wave.id)} onChange={() => toggle("waves", wave.id)} /> Wave {wave.name}</label>
             </summary>
             {wave.visns.map((visn) => (
-              <details key={visn.id} open>
+              <details key={visn.id}>
                 <summary>
                   <label><input type="checkbox" checked={filters.visns.includes(visn.id)} onChange={() => toggle("visns", visn.id)} /> VISN {visn.name}</label>
                 </summary>
-                {visn.sites.map((site) => (
-                  <label key={site.id} style={{ marginLeft: 18 }}>
-                    <input type="checkbox" checked={filters.sites.includes(site.id)} onChange={() => toggle("sites", site.id)} /> {site.name}
-                  </label>
+                {systemsOf(visn).map((system) => (
+                  <details key={system.key}>
+                    <summary>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={system.sites.every((site) => filters.sites.includes(site.id))}
+                          onChange={() => toggleSites(system.sites.map((site) => site.id))}
+                        />
+                        {system.key}{system.hsa ? ` · HSA ${system.hsa}` : ""}
+                      </label>
+                    </summary>
+                    {system.sites.map((site) => (
+                      <label key={site.id} style={{ marginLeft: 18 }}>
+                        <input type="checkbox" checked={filters.sites.includes(site.id)} onChange={() => toggle("sites", site.id)} /> {siteLabel(site)}
+                      </label>
+                    ))}
+                  </details>
                 ))}
               </details>
             ))}

@@ -1,0 +1,18 @@
+{
+  "nifty.js-tests.nodeArgs": ["--import", "./test/setup.js"],
+  "nodejs-testing.include": ["server"],
+  "nodejs-testing.exclude": [
+    "**/node_modules/**",
+    "server/test/harness.js",
+    "server/test/setup.js",
+    "server/test/replay.js",
+    "server/test/mockLlm.js"
+  ],
+  "nodejs-testing.extensions": [
+    {
+      "extensions": ["js"],
+      "filePatterns": ["**/*.test.js"],
+      "parameters": ["--import", "./test/setup.js"]
+    }
+  ]
+}

@@ -57,6 +57,9 @@ function documentsFrom(state) {
         line("Pillar", task.pillar),
         line("Area", task.area),
         line("Site", task.siteName),
+        line("Healthcare system", task.systemName),
+        line("HSA", task.hsa),
+        line("Site category", task.siteCategory),
         line("Planned start", task.plannedStart),
         line("Planned end", task.plannedEnd),
         line("Actual start", task.actualStart),
@@ -253,18 +256,39 @@ function personId(users, name, actor) {
   return partial.length === 1 ? partial[0].id : "";
 }
 
-function siteId(org, name) {
-  const wanted = String(name || "").trim().toLowerCase();
-  if (!wanted) return "";
-  const matches = [];
+const SITE_STOP = new Set([
+  "department", "veterans", "affairs", "medical", "center", "facility", "clinic", "mobile",
+  "community", "resource", "referral", "healthcare", "health", "service", "other", "hospital",
+  "outpatient", "based", "street", "north", "south", "east", "west",
+]);
+
+export function sitesIn(org) {
+  const sites = [];
   for (const wave of org?.waves || []) {
     for (const visn of wave.visns || []) {
-      for (const site of visn.sites || []) {
-        if (String(site.name || "").trim().toLowerCase() === wanted) matches.push(site.id);
-      }
+      for (const site of visn.sites || []) sites.push(site);
     }
   }
-  return matches.length === 1 ? matches[0] : "";
+  return sites;
+}
+
+export function matchSiteId(org, name) {
+  const wanted = String(name || "").trim().toLowerCase();
+  if (!wanted) return "";
+  const sites = sitesIn(org);
+  const exact = sites.filter((site) => String(site.name || "").trim().toLowerCase() === wanted);
+  if (exact.length === 1) return exact[0].id;
+  if (exact.length > 1) return "";
+  if (wanted.length < 4 || SITE_STOP.has(wanted)) return "";
+  const hits = sites.filter((site) => {
+    const words = String(site.name || "").toLowerCase().match(/[a-z0-9]{4,}/g) || [];
+    return words.includes(wanted);
+  });
+  return hits.length === 1 ? hits[0].id : "";
+}
+
+function siteId(org, name) {
+  return matchSiteId(org, name);
 }
 
 function resolvePlanDraft(db, raw, actor) {
@@ -415,6 +439,9 @@ function screenDocuments(context, presented) {
         line("Pillar", task.pillar),
         line("Area", task.area),
         line("Site", task.siteName),
+        line("Healthcare system", task.systemName),
+        line("HSA", task.hsa),
+        line("Site category", task.siteCategory),
         line("Planned start", task.plannedStart),
         line("Planned end", task.plannedEnd),
         line("Actual start", task.actualStart),

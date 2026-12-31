@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { sitesOf, visnsOf } from "../format.js";
+import { groupSites, siteLabel, sitesOf, visnsOf } from "../format.js";
 import MasterPlanBoard, { expandTaskTree } from "../components/MasterPlanBoard.jsx";
 import { useProject } from "../store/hooks.js";
 
@@ -14,7 +14,7 @@ export default function Dashboard() {
   const sites = sitesOf(state.org);
   const visns = visnsOf(state.org);
   const pillars = [...new Set(state.tasks.map((task) => task.pillar).filter(Boolean))].sort();
-  const [filters, setFilters] = useState({ show: "top", visn: "", wave: "", site: "", pillar: "" });
+  const [filters, setFilters] = useState({ show: "top", visn: "", wave: "", system: "", site: "", pillar: "" });
   const [drill, setDrill] = useState(null);
 
   const waveOptions = useMemo(() => {
@@ -23,13 +23,23 @@ export default function Dashboard() {
     return state.org.waves.filter((wave) => waveIds.has(wave.id));
   }, [state.org.waves, visns, filters.visn]);
 
-  const siteOptions = useMemo(() => {
-    return sites.filter((site) => {
-      if (filters.visn && site.visnId !== filters.visn) return false;
-      if (filters.wave && site.waveId !== filters.wave) return false;
-      return true;
-    });
-  }, [sites, filters.visn, filters.wave]);
+  const locatedSites = useMemo(() => sites.filter((site) => {
+    if (filters.visn && site.visnId !== filters.visn) return false;
+    if (filters.wave && site.waveId !== filters.wave) return false;
+    return true;
+  }), [sites, filters.visn, filters.wave]);
+  const systemOptions = useMemo(() => {
+    const seen = new Map();
+    for (const site of locatedSites) {
+      if (!site.system || seen.has(site.systemKey)) continue;
+      seen.set(site.systemKey, { key: site.systemKey, label: site.system });
+    }
+    return [...seen.values()];
+  }, [locatedSites]);
+  const siteOptions = useMemo(
+    () => locatedSites.filter((site) => !filters.system || site.systemKey === filters.system),
+    [locatedSites, filters.system],
+  );
 
   const chartTasks = useMemo(
     () => state.tasks.filter((task) => matchChartTasks(task, filters, state.me?.id)),
@@ -51,20 +61,16 @@ export default function Dashboard() {
   function updateFilters(patch) {
     setFilters((current) => {
       const next = { ...current, ...patch };
-      if ("visn" in patch) {
-        const visnSites = sites.filter((site) => !patch.visn || site.visnId === patch.visn);
-        if (next.site && !visnSites.some((site) => site.id === next.site)) next.site = "";
-        const visnWaves = new Set(visnSites.map((site) => site.waveId));
-        if (next.wave && patch.visn && !visnWaves.has(next.wave)) next.wave = "";
-      }
-      if ("wave" in patch && next.site) {
-        const waveSites = sites.filter((site) => {
-          if (next.visn && site.visnId !== next.visn) return false;
-          if (patch.wave && site.waveId !== patch.wave) return false;
-          return true;
-        });
-        if (!waveSites.some((site) => site.id === next.site)) next.site = "";
-      }
+      const waveOk = !next.wave || sites.some((site) => site.waveId === next.wave && (!next.visn || site.visnId === next.visn));
+      if (!waveOk) next.wave = "";
+      const located = sites.filter((site) => {
+        if (next.visn && site.visnId !== next.visn) return false;
+        if (next.wave && site.waveId !== next.wave) return false;
+        return true;
+      });
+      if (next.system && !located.some((site) => site.systemKey === next.system)) next.system = "";
+      const visible = located.filter((site) => !next.system || site.systemKey === next.system);
+      if (next.site && !visible.some((site) => site.id === next.site)) next.site = "";
       return next;
     });
     setDrill(null);
@@ -101,10 +107,20 @@ export default function Dashboard() {
             {waveOptions.map((wave) => <option key={wave.id} value={wave.id}>Wave {wave.name}</option>)}
           </select>
         </label>
+        <label>Healthcare system
+          <select value={filters.system} onChange={(event) => updateFilters({ system: event.target.value })}>
+            <option value="">All systems</option>
+            {systemOptions.map((system) => <option key={system.key} value={system.key}>{system.label}</option>)}
+          </select>
+        </label>
         <label>Site
           <select value={filters.site} onChange={(event) => updateFilters({ site: event.target.value })}>
             <option value="">All sites</option>
-            {siteOptions.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
+            {groupSites(siteOptions).map((group) => (
+              <optgroup key={group.key} label={group.label}>
+                {group.sites.map((site) => <option key={site.id} value={site.id}>{siteLabel(site)}</option>)}
+              </optgroup>
+            ))}
           </select>
         </label>
         <label>Pillar
@@ -129,7 +145,7 @@ export default function Dashboard() {
         </p>
         <div className="pie-body dash-status-pie">
           <Donut
-            key={`${filters.visn}-${filters.wave}-${filters.site}-${filters.pillar}-${filters.show}`}
+            key={`${filters.visn}-${filters.wave}-${filters.system}-${filters.site}-${filters.pillar}-${filters.show}`}
             slices={slices}
             total={chartTasks.length}
             active={active}
@@ -175,7 +191,7 @@ export default function Dashboard() {
                 </div>
               </div>
               <MasterPlanBoard
-                key={`${filters.visn}-${filters.wave}-${filters.site}-${filters.pillar}-${filters.show}-${drill.value}-${board.key}`}
+                key={`${filters.visn}-${filters.wave}-${filters.system}-${filters.site}-${filters.pillar}-${filters.show}-${drill.value}-${board.key}`}
                 tasks={board.tasks}
               />
             </article>
@@ -279,9 +295,12 @@ function groupTasksBySite(tasks, orgSites) {
     const rows = byKey.get(site.id);
     if (!rows?.length) continue;
     byKey.delete(site.id);
-    const meta = [site.visnName ? `VISN ${site.visnName}` : "", site.waveName ? `Wave ${site.waveName}` : ""]
-      .filter(Boolean)
-      .join(" · ");
+    const meta = [
+      site.visnName ? `VISN ${site.visnName}` : "",
+      site.hsa ? `HSA ${site.hsa}` : "",
+      site.system || "",
+      site.category || "",
+    ].filter(Boolean).join(" · ");
     boards.push({ key: site.id, label: site.name, meta, tasks: rows });
   }
   for (const [key, rows] of byKey) {
@@ -301,6 +320,7 @@ function matchChartTasks(task, filters, userId) {
   if (show === "mine" && task.ownerId !== userId) return false;
   if (filters.visn && task.visnId !== filters.visn) return false;
   if (filters.wave && task.waveId !== filters.wave) return false;
+  if (filters.system && task.systemKey !== filters.system) return false;
   if (filters.site && task.siteId !== filters.site) return false;
   if (filters.pillar && task.pillar !== filters.pillar) return false;
   return Boolean(task.name && String(task.name).trim());

@@ -5,6 +5,8 @@
     "dev": "concurrently -n server,client -c blue,green \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
     "start": "npm start --prefix server",
     "test": "npm test --prefix server",
+    "test:debug": "npm run test:debug --prefix server",
+    "replay": "npm run replay --prefix server --",
     "docker:up": "docker compose up --build -d",
     "docker:down": "docker compose down",
     "docker:logs": "docker compose logs -f app",

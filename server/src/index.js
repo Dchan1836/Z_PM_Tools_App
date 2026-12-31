@@ -9,6 +9,7 @@ import { dispatch, initStore, present, resetDemo, userByEmail, userById, getDb }
 import { draftMeetingFromNotes } from "./meetingDraft.js";
 import { answerProjectQuestion } from "./rag.js";
 import { searchProject } from "./searchView.js";
+import { suggestSearchQueries, warmSearchModel } from "./searchSuggest.js";
 import { graphQuery } from "./graph.js";
 import { can } from "./logic.js";
 import { buildWorkbook } from "./workbook.js";
@@ -147,6 +148,19 @@ app.post("/api/ai/chat", requireUser, async (req, res) => {
   }
 });
 
+app.post("/api/ai/search/suggest", requireUser, async (req, res) => {
+  try {
+    res.json(await suggestSearchQueries({
+      query: req.body.query || req.body.message,
+      hints: req.body.hints,
+      db: getDb(),
+      user: req.user,
+    }));
+  } catch (error) {
+    res.status(error.status || 500).json({ error: error.message || "Search suggestions could not be loaded." });
+  }
+});
+
 app.post("/api/ai/search", requireUser, async (req, res) => {
   try {
     res.json(await searchProject({
@@ -215,4 +229,5 @@ const port = Number(process.env.PORT || 4000);
 await initStore();
 app.listen(port, "0.0.0.0", () => {
   console.log(`Z PM server listening on ${port}`);
+  warmSearchModel();
 });

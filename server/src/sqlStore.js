@@ -30,7 +30,10 @@ CREATE TABLE IF NOT EXISTS sites (
   id TEXT PRIMARY KEY,
   visn_id TEXT NOT NULL,
   name TEXT NOT NULL DEFAULT '',
-  position INTEGER NOT NULL
+  position INTEGER NOT NULL,
+  hsa TEXT NOT NULL DEFAULT '',
+  system_name TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS project (
   id TEXT PRIMARY KEY,
@@ -330,6 +333,9 @@ export async function ensureSchema(pool) {
   await pool.query("ALTER TABLE meetings ADD COLUMN IF NOT EXISTS guest_names TEXT NOT NULL DEFAULT ''");
   await pool.query("ALTER TABLE agenda_items ADD COLUMN IF NOT EXISTS owner_name TEXT NOT NULL DEFAULT ''");
   await pool.query("ALTER TABLE action_items ADD COLUMN IF NOT EXISTS owner_name TEXT NOT NULL DEFAULT ''");
+  await pool.query("ALTER TABLE sites ADD COLUMN IF NOT EXISTS hsa TEXT NOT NULL DEFAULT ''");
+  await pool.query("ALTER TABLE sites ADD COLUMN IF NOT EXISTS system_name TEXT NOT NULL DEFAULT ''");
+  await pool.query("ALTER TABLE sites ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT ''");
 }
 
 export async function hasData(pool) {
@@ -360,7 +366,10 @@ export async function saveDocument(pool, doc) {
         await client.query("INSERT INTO visns (id, wave_id, name, position) VALUES ($1,$2,$3,$4)", [visn.id, wave.id, text(visn.name), visnIndex]);
         for (let siteIndex = 0; siteIndex < (visn.sites || []).length; siteIndex += 1) {
           const site = visn.sites[siteIndex];
-          await client.query("INSERT INTO sites (id, visn_id, name, position) VALUES ($1,$2,$3,$4)", [site.id, visn.id, text(site.name), siteIndex]);
+          await client.query(
+            "INSERT INTO sites (id, visn_id, name, position, hsa, system_name, category) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+            [site.id, visn.id, text(site.name), siteIndex, text(site.hsa), text(site.system), text(site.category)],
+          );
         }
       }
     }
@@ -548,7 +557,13 @@ export async function loadDocument(pool) {
       visns: (visnsByWave.get(wave.id) || []).map((visn) => ({
         id: visn.id,
         name: visn.name,
-        sites: (sitesByVisn.get(visn.id) || []).map((site) => ({ id: site.id, name: site.name })),
+        sites: (sitesByVisn.get(visn.id) || []).map((site) => ({
+          id: site.id,
+          name: site.name,
+          hsa: site.hsa || "",
+          system: site.system_name || "",
+          category: site.category || "",
+        })),
       })),
     }));
 

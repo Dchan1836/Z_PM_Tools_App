@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { can, fmt, inTaskScope, sitesOf, statusClass, taskScope } from "../format.js";
+import { can, fmt, groupSites, inTaskScope, siteLabel, sitesOf, statusClass, taskScope } from "../format.js";
 import { Modal, PeopleSelect, Sheet, SortButton, useSort } from "../components/ui.jsx";
 import { Gantt, PlanViewToggle, usePlanView } from "../components/Gantt.jsx";
 import { useAppDispatch, useFocusTaskId, useProject, useRun, useUi } from "../store/hooks.js";
@@ -220,11 +220,11 @@ export default function Trackers() {
               {ensuring ? <p className="muted">Building a tracker from {scope.label || "this plan"}…</p> : (
                 <p className="muted">{scope.self ? `No tracker is linked to ${scope.label} yet.` : "No tracker yet. Create one from an ordered plan, or start a blank sheet."}</p>
               )}
-              {showPlanViews ? <PlanSummary planRoot={planRoot} trackerName={planRoot.name} complete={complete} steps={steps} planView={planView} planRows={planRows} tableRows={tableRows} sort={sort} toggle={toggle} meetings={meetings} today={state.today} /> : null}
+              {showPlanViews ? <PlanSummary planRoot={planRoot} trackerName={planRoot.name} complete={complete} steps={steps} planView={planView} planRows={planRows} tableRows={tableRows} sort={sort} toggle={toggle} meetings={meetings} today={state.today} run={run} canEditDates={can(state.me, "task")} /> : null}
             </div>
           ) : (
             <div key={tracker.id} className="stack">
-              {showPlanViews ? <PlanSummary planRoot={planRoot} trackerName={tracker.name} complete={complete} steps={steps} planView={planView} planRows={planRows} tableRows={tableRows} sort={sort} toggle={toggle} meetings={meetings} today={state.today} /> : null}
+              {showPlanViews ? <PlanSummary planRoot={planRoot} trackerName={tracker.name} complete={complete} steps={steps} planView={planView} planRows={planRows} tableRows={tableRows} sort={sort} toggle={toggle} meetings={meetings} today={state.today} run={run} canEditDates={can(state.me, "task")} /> : null}
               <TrackerGrid tracker={tracker} state={state} run={run} editable={editable} />
               {editable ? <AttachBar key={`${tracker.id}-${scope.root?.id || ""}`} state={state} tracker={tracker} run={run} preferTaskId={scope.root?.id || focusTaskId || ""} /> : null}
             </div>
@@ -236,7 +236,7 @@ export default function Trackers() {
   );
 }
 
-function PlanSummary({ planRoot, trackerName, complete, steps, planView, planRows, tableRows, sort, toggle, meetings, today }) {
+function PlanSummary({ planRoot, trackerName, complete, steps, planView, planRows, tableRows, sort, toggle, meetings, today, run, canEditDates }) {
   return (
     <>
       <div className="cards">
@@ -254,7 +254,7 @@ function PlanSummary({ planRoot, trackerName, complete, steps, planView, planRow
       <div className="sheet-wrap">
         {planView === "gantt" ? (
           <Gantt
-            rows={planRows.map((row) => ({
+            rows={tableRows.map((row) => ({
               id: row.task.id,
               name: row.task.name,
               depth: row.depth,
@@ -264,6 +264,18 @@ function PlanSummary({ planRoot, trackerName, complete, steps, planView, planRow
               assignment: row.task.assignmentStatus,
             }))}
             today={today}
+            onDatesChange={canEditDates ? (id, dates) => run({ type: "updateTask", id, patch: { plannedStart: dates.start, plannedEnd: dates.end } }) : undefined}
+            sort={sort}
+            onSort={toggle}
+            columns={[
+              { key: "step", label: "Step" },
+              { key: "name", label: "Task" },
+              { key: "owner", label: "Owner" },
+              { key: "plannedStart", label: "Planned start" },
+              { key: "plannedEnd", label: "Planned end" },
+              { key: "status", label: "Status" },
+              { key: "depends", label: "Depends on" },
+            ]}
           />
         ) : (
           <Sheet>
@@ -384,7 +396,11 @@ function TrackerPlanEditor({ state, run, onCancel, onSaved, initial }) {
         </label>
         <label className="field">Site
           <select value={draft.siteId} onChange={(event) => setDraft({ ...draft, siteId: event.target.value })}>
-            {sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
+            {groupSites(sites).map((group) => (
+              <optgroup key={group.key} label={group.label}>
+                {group.sites.map((site) => <option key={site.id} value={site.id}>{siteLabel(site)}</option>)}
+              </optgroup>
+            ))}
           </select>
         </label>
         <label className="field">Planned start

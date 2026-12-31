@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { can, fmt, sitesOf, statusClass } from "../format.js";
+import { can, fmt, groupSites, siteLabel, sitesOf, statusClass } from "../format.js";
 import { PeopleSelect, Sheet, SortButton, useSort } from "../components/ui.jsx";
 import { Gantt, PlanViewToggle, usePlanView } from "../components/Gantt.jsx";
 import { useAppDispatch, useProject, useRun, useUi } from "../store/hooks.js";
@@ -185,7 +185,7 @@ export default function Workflows() {
               <div className="sheet-wrap">
                 {planView === "gantt" ? (
                   <Gantt
-                    rows={rows.map((row) => ({
+                    rows={tableRows.map((row) => ({
                       id: row.task.id,
                       name: row.task.name,
                       depth: row.depth,
@@ -195,6 +195,18 @@ export default function Workflows() {
                       assignment: row.task.assignmentStatus,
                     }))}
                     today={state.today}
+                    onDatesChange={can(state.me, "task") ? (id, dates) => run({ type: "updateTask", id, patch: { plannedStart: dates.start, plannedEnd: dates.end } }) : undefined}
+                    sort={sort}
+                    onSort={toggle}
+                    columns={[
+                      { key: "step", label: "Step" },
+                      { key: "name", label: "Task" },
+                      { key: "owner", label: "Owner" },
+                      { key: "plannedStart", label: "Planned start" },
+                      { key: "plannedEnd", label: "Planned end" },
+                      { key: "status", label: "Status" },
+                      { key: "depends", label: "Depends on" },
+                    ]}
                   />
                 ) : (
                 <Sheet>
@@ -319,7 +331,11 @@ function WorkflowEditor({ state, run, onCancel, onSaved, initial }) {
         </label>
         <label className="field">Site
           <select value={draft.siteId} onChange={(event) => setDraft({ ...draft, siteId: event.target.value })}>
-            {sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
+            {groupSites(sites).map((group) => (
+              <optgroup key={group.key} label={group.label}>
+                {group.sites.map((site) => <option key={site.id} value={site.id}>{siteLabel(site)}</option>)}
+              </optgroup>
+            ))}
           </select>
         </label>
         <label className="field">Planned start

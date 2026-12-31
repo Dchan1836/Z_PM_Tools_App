@@ -1,4 +1,7 @@
-/** Additional sample meetings for the VISN 20 EHR deployment. */
+/** Sample meetings placed on the RISE plan. */
+import { anchors } from "./roster.js";
+
+const home = anchors.primary.system;
 
 export const extraMeetings = [
   {
@@ -19,7 +22,7 @@ export const extraMeetings = [
         topic: "Curriculum gaps",
         ownerId: "u-harry",
         time: "25 Min",
-        notes: "EHR role mapping is missing the lab and radiology classes. Portland can teach those once the rooms are confirmed.",
+        notes: `EHR role mapping is missing the lab and radiology classes. ${home} can teach those once the rooms are confirmed.`,
         isDecision: false,
         actions: [
           { id: "ai-train-1", action: "Confirm the 4th floor classroom", ownerId: "u-harry", due: "2026-11-20", actualEnd: "2026-11-18" },
@@ -30,7 +33,7 @@ export const extraMeetings = [
         topic: "Super user seats",
         ownerId: "u-sally",
         time: "20 Min",
-        notes: "Portland super user class is capped at 24 so the room and instructors stay matched.",
+        notes: `${home} super user class is capped at 24 so the room and instructors stay matched.`,
         isDecision: true,
         actions: [
           { id: "ai-train-2", action: "Send the roster to TMS", ownerId: "u-sally", due: "2026-11-28", actualEnd: "" },
@@ -172,10 +175,10 @@ export const extraMeetings = [
       },
       {
         id: "ag-steer-3",
-        topic: "Portland training",
+        topic: `${home} training`,
         ownerId: "u-harry",
         time: "10 Min",
-        notes: "Portland training is on track. The super user class cap is holding.",
+        notes: `${home} training is on track. The super user class cap is holding.`,
         isDecision: false,
         actions: [],
       },
@@ -219,7 +222,7 @@ export const extraDecisions = [
     fileName: "",
     meetingId: "mtg-train",
     agendaId: "ag-train-2",
-    text: "Portland super user class is capped at 24 so the room and instructors stay matched.",
+    text: `${home} super user class is capped at 24 so the room and instructors stay matched.`,
   },
   {
     id: "dec-land",

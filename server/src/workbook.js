@@ -199,15 +199,25 @@ export async function buildWorkbook(db, user) {
   for (const wave of view.org.waves || []) {
     for (const visn of wave.visns || []) {
       for (const site of visn.sites || []) {
-        orgRows.push({ wave: wave.name, visn: visn.name, site: site.name });
+        orgRows.push({
+          wave: wave.name,
+          visn: visn.name,
+          hsa: site.hsa || "",
+          system: site.system || "",
+          site: site.name,
+          category: site.category || "",
+        });
       }
-      if (!visn.sites?.length) orgRows.push({ wave: wave.name, visn: visn.name, site: "" });
+      if (!visn.sites?.length) orgRows.push({ wave: wave.name, visn: visn.name, hsa: "", system: "", site: "", category: "" });
     }
   }
-  addTable(workbook, used, catalog, "Organization", "Waves, VISNs, and sites", [
-    { header: "Wave", key: "wave", width: 18 },
-    { header: "VISN", key: "visn", width: 18 },
-    { header: "Site", key: "site", width: 28 },
+  addTable(workbook, used, catalog, "Organization", "Wave, VISNs, health service areas, healthcare systems, and facilities", [
+    { header: "Wave", key: "wave", width: 14 },
+    { header: "VISN", key: "visn", width: 12 },
+    { header: "HSA", key: "hsa", width: 12 },
+    { header: "Healthcare system", key: "system", width: 32 },
+    { header: "Facility", key: "site", width: 42 },
+    { header: "Site category", key: "category", width: 22 },
   ], orgRows);
 
   addTable(workbook, used, catalog, "Tasks", "The master plan, including status and dates", [
@@ -220,7 +230,10 @@ export async function buildWorkbook(db, user) {
     { header: "Owner", key: "owner", width: 22 },
     { header: "Wave", key: "wave", width: 14 },
     { header: "VISN", key: "visn", width: 14 },
-    { header: "Site", key: "site", width: 20 },
+    { header: "Site", key: "site", width: 36 },
+    { header: "Healthcare system", key: "system", width: 28 },
+    { header: "HSA", key: "hsa", width: 12 },
+    { header: "Site category", key: "category", width: 18 },
     { header: "Planned start", key: "plannedStart", date: true },
     { header: "Actual start", key: "actualStart", date: true },
     { header: "Planned end", key: "plannedEnd", date: true },
@@ -242,6 +255,9 @@ export async function buildWorkbook(db, user) {
     wave: task.waveName,
     visn: task.visnName,
     site: task.siteName,
+    system: task.systemName,
+    hsa: task.hsa,
+    category: task.siteCategory,
     plannedStart: dateValue(task.plannedStart),
     actualStart: dateValue(task.actualStart),
     plannedEnd: dateValue(task.plannedEnd),

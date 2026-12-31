@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { autoLogoutEnabled, downloadWorkbook, quietAuthError, saveBackup, setAutoLogout } from "../api.js";
-import { can, PERMISSION_LADDER, sitesOf, visnsOf } from "../format.js";
+import { can, groupSites, PERMISSION_LADDER, siteLabel, sitesOf, systemsOf, visnsOf } from "../format.js";
 import { useProject, useRestore, useRun } from "../store/hooks.js";
 import { Modal, Panel, Sheet, SortButton, useSort } from "../components/ui.jsx";
 import GraphAnalytics from "./GraphAnalytics.jsx";
@@ -75,7 +75,10 @@ function catalog(state) {
     push("wave", wave.id, "Wave", wave.name, "", wave);
     for (const visn of wave.visns) {
       push("visn", visn.id, "VISN", visn.name, `Wave ${wave.name}`, visn);
-      for (const site of visn.sites) push("site", site.id, "Site", site.name, `VISN ${visn.name}`, site);
+      for (const site of visn.sites) {
+        const detail = [`VISN ${visn.name}`, site.hsa ? `HSA ${site.hsa}` : "", site.system, site.category].filter(Boolean).join(" · ");
+        push("site", site.id, "Site", site.name, detail, site);
+      }
     }
   }
   return rows;
@@ -290,18 +293,26 @@ function OrgEditor({ state, run }) {
   const [visnName, setVisnName] = useState("");
   const [visnWave, setVisnWave] = useState(state.org.waves[0]?.id || "");
   const [siteName, setSiteName] = useState("");
+  const [siteSystem, setSiteSystem] = useState("");
+  const [siteHsa, setSiteHsa] = useState("");
+  const [siteCategory, setSiteCategory] = useState("");
   const [siteVisn, setSiteVisn] = useState(visnsOf(state.org)[0]?.id || "");
   return (
     <Panel title="Project organization">
-      <p className="muted">Waves contain VISNs. VISNs contain sites.</p>
+      <p className="muted">Wave RISE contains VISN 1 and VISN 2. Each VISN lists VA healthcare systems, then facilities with a site category.</p>
       <div className="tree" style={{ marginTop: 8 }}>
         {state.org.waves.map((wave) => (
           <details key={wave.id} open>
             <summary>Wave {wave.name}</summary>
             {wave.visns.map((visn) => (
-              <details key={visn.id} open>
-                <summary>VISN {visn.name}</summary>
-                {visn.sites.map((site) => <div key={site.id} style={{ marginLeft: 16 }}>{site.name}</div>)}
+              <details key={visn.id}>
+                <summary>VISN {visn.name} · {systemsOf(visn).length} healthcare systems · {visn.sites.length} sites</summary>
+                {systemsOf(visn).map((system) => (
+                  <details key={system.key}>
+                    <summary>{system.key}{system.hsa ? ` · HSA ${system.hsa}` : ""} · {system.sites.length}</summary>
+                    {system.sites.map((site) => <div key={site.id} style={{ marginLeft: 16 }}>{siteLabel(site)}</div>)}
+                  </details>
+                ))}
               </details>
             ))}
           </details>
@@ -325,7 +336,10 @@ function OrgEditor({ state, run }) {
           </select>
         </label>
         <label className="field">Site name<input value={siteName} onChange={(event) => setSiteName(event.target.value)} /></label>
-        <button className="btn" onClick={() => run({ type: "saveOrg", kind: "site", parentId: siteVisn, name: siteName })}>Add site</button>
+        <label className="field">Healthcare system<input value={siteSystem} onChange={(event) => setSiteSystem(event.target.value)} /></label>
+        <label className="field">HSA<input value={siteHsa} onChange={(event) => setSiteHsa(event.target.value)} /></label>
+        <label className="field">Site category<input value={siteCategory} onChange={(event) => setSiteCategory(event.target.value)} /></label>
+        <button className="btn" onClick={() => run({ type: "saveOrg", kind: "site", parentId: siteVisn, name: siteName, system: siteSystem, hsa: siteHsa, category: siteCategory })}>Add site</button>
       </div>
     </Panel>
   );
@@ -438,7 +452,11 @@ function ProjectEditor({ state, run }) {
         </label>
         <label className="field">Site
           <select value={project.siteId} onChange={(event) => set("siteId", event.target.value)}>
-            {sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
+            {groupSites(sites).map((group) => (
+              <optgroup key={group.key} label={group.label}>
+                {group.sites.map((site) => <option key={site.id} value={site.id}>{siteLabel(site)}</option>)}
+              </optgroup>
+            ))}
           </select>
         </label>
         <label className="field">Start date<input type="date" value={project.startDate || ""} onChange={(event) => set("startDate", event.target.value)} /></label>

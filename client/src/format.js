@@ -64,11 +64,56 @@ export function sitesOf(org) {
   for (const wave of org?.waves || []) {
     for (const visn of wave.visns) {
       for (const site of visn.sites) {
-        list.push({ ...site, visnId: visn.id, visnName: visn.name, waveId: wave.id, waveName: wave.name });
+        list.push({
+          ...site,
+          visnId: visn.id,
+          visnName: visn.name,
+          waveId: wave.id,
+          waveName: wave.name,
+          systemKey: `${visn.id}::${site.system || ""}`,
+        });
       }
     }
   }
   return list;
+}
+
+export function siteLabel(site) {
+  return site?.category ? `${site.name} (${site.category})` : (site?.name || "");
+}
+
+export function systemsOf(visn) {
+  const groups = [];
+  const seen = new Map();
+  for (const site of visn?.sites || []) {
+    const key = site.system || "Other";
+    if (!seen.has(key)) {
+      const group = { key, hsa: site.hsa || "", sites: [] };
+      seen.set(key, group);
+      groups.push(group);
+    }
+    seen.get(key).sites.push(site);
+  }
+  return groups;
+}
+
+export function groupSites(sites) {
+  const groups = [];
+  const seen = new Map();
+  for (const site of sites || []) {
+    const key = site.systemKey || `${site.visnId}::${site.system || ""}`;
+    if (!seen.has(key)) {
+      const group = {
+        key,
+        label: [site.visnName ? `VISN ${site.visnName}` : "", site.system || "Other"].filter(Boolean).join(" · "),
+        sites: [],
+      };
+      seen.set(key, group);
+      groups.push(group);
+    }
+    seen.get(key).sites.push(site);
+  }
+  return groups;
 }
 
 /** Clicked task plus its ancestors (parent / workflow root). */

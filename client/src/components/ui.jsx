@@ -83,7 +83,17 @@ function resizeHeaders(theadChildren, onResizeStart) {
         for (let cc = 0; cc < colspan; cc += 1) occupied[rowIndex + rr][column + cc] = true;
       }
       column += colspan;
+      const sortable = containsSortButton(cell.props.children);
       return cloneElement(cell, {
+        className: [cell.props.className, sortable ? "sortable" : ""].filter(Boolean).join(" ") || undefined,
+        onClick: sortable
+          ? (event) => {
+              cell.props.onClick?.(event);
+              if (event.defaultPrevented) return;
+              if (event.target.closest(".col-resize, .sort-btn")) return;
+              event.currentTarget.querySelector(".sort-btn")?.click();
+            }
+          : cell.props.onClick,
         children: (
           <>
             {cell.props.children}
@@ -98,6 +108,7 @@ function resizeHeaders(theadChildren, onResizeStart) {
                 event.stopPropagation();
                 onResizeStart(colEnd, event);
               }}
+              onClick={(event) => event.stopPropagation()}
             />
           </>
         ),
@@ -105,6 +116,13 @@ function resizeHeaders(theadChildren, onResizeStart) {
     });
     return cloneElement(row, { children: nextCells });
   });
+}
+
+function containsSortButton(node) {
+  if (node == null || typeof node === "boolean") return false;
+  if (Array.isArray(node)) return node.some(containsSortButton);
+  if (node.type === SortButton) return true;
+  return containsSortButton(node.props?.children);
 }
 
 function columnCount(table) {
@@ -178,10 +196,10 @@ export function Panel({ title, children, actions, className = "", bare = false }
   );
 }
 
-export function Modal({ title, onClose, children, wide }) {
+export function Modal({ title, onClose, children, wide, className = "" }) {
   return (
     <div className="modal-back" onMouseDown={onClose}>
-      <div className="modal" style={wide ? { width: "min(1100px, 100%)" } : undefined} onMouseDown={(event) => event.stopPropagation()}>
+      <div className={`modal${className ? ` ${className}` : ""}`} style={wide ? { width: "min(1100px, 100%)" } : undefined} onMouseDown={(event) => event.stopPropagation()}>
         <header>
           <h2>{title}</h2>
           <button className="btn ghost" onClick={onClose}>Close</button>
@@ -259,7 +277,10 @@ export function SortButton({ label, column, sort, onSort }) {
       type="button"
       className={`sort-btn${active ? " on" : ""}`}
       aria-sort={active ? (sort.dir < 0 ? "descending" : "ascending") : "none"}
-      onClick={() => onSort(column)}
+      onClick={(event) => {
+        event.stopPropagation();
+        onSort(column);
+      }}
     >
       {label}
       {active ? <span aria-hidden="true">{sort.dir < 0 ? " ▼" : " ▲"}</span> : null}
@@ -267,9 +288,9 @@ export function SortButton({ label, column, sort, onSort }) {
   );
 }
 
-export function PeopleSelect({ users, value, onChange, allowEmpty = true }) {
+export function PeopleSelect({ users, value, onChange, allowEmpty = true, disabled = false }) {
   return (
-    <select value={value || ""} onChange={(event) => onChange(event.target.value)}>
+    <select value={value || ""} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
       {allowEmpty ? <option value="">Unassigned</option> : null}
       {users.map((user) => (
         <option key={user.id} value={user.id}>

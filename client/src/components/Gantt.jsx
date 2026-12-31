@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { assignmentClass, fmt, statusClass } from "../format.js";
+import { SortButton } from "./ui.jsx";
 
 const VIEW_KEY = "zpm-plan-view";
 
@@ -99,7 +100,59 @@ function barFor(row, origin, span) {
   return { left, width };
 }
 
-export function Gantt({ rows, today, onOpen, collapsed, onCollapse, selected = [], onToggle }) {
+function isoFromDayNumber(day) {
+  const utc = new Date(day * 86400000);
+  const year = utc.getUTCFullYear();
+  const month = String(utc.getUTCMonth() + 1).padStart(2, "0");
+  const date = String(utc.getUTCDate()).padStart(2, "0");
+  return `${year}-${month}-${date}`;
+}
+
+function dayFromPointer(clientX, track, origin, span) {
+  const rect = track.getBoundingClientRect();
+  if (!rect.width) return origin;
+  return origin + Math.floor(((clientX - rect.left) / rect.width) * span);
+}
+
+function rangeOf(row) {
+  const start = parseDay(row.start) || parseDay(row.end);
+  const end = parseDay(row.end) || parseDay(row.start);
+  if (!start || !end) return null;
+  const startDay = dayNumber(start);
+  const endDay = dayNumber(end);
+  return startDay <= endDay ? { startDay, endDay } : { startDay: endDay, endDay: startDay };
+}
+
+export function Gantt({
+  rows,
+  today,
+  onOpen,
+  collapsed,
+  onCollapse,
+  selected = [],
+  onToggle,
+  sort,
+  onSort,
+  columns = [],
+  timelineSortKey = "plannedStart",
+  onDatesChange,
+}) {
+  const sortRef = useRef(null);
+  const [sortHeight, setSortHeight] = useState(0);
+  const canSort = Boolean(onSort && sort);
+  useEffect(() => {
+    const node = sortRef.current;
+    if (!node) {
+      setSortHeight(0);
+      return undefined;
+    }
+    const update = () => setSortHeight(node.offsetHeight);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [canSort, columns.length]);
+
   const dates = rows.flatMap((row) => [parseDay(row.start), parseDay(row.end)]).filter(Boolean);
   if (!rows.length) return <p className="muted">Nothing to chart.</p>;
   if (!dates.length) {
@@ -115,12 +168,32 @@ export function Gantt({ rows, today, onOpen, collapsed, onCollapse, selected = [
     : null;
   const track = Math.max(scale.span * scale.dayWidth, 520);
   const collapsedSet = collapsed instanceof Set ? collapsed : new Set(collapsed || []);
-
   return (
-    <div className="gantt" style={{ "--gantt-track": `${track}px` }}>
+    <div className="gantt" style={{ "--gantt-track": `${track}px`, "--gantt-sort-h": `${sortHeight}px` }}>
+      {canSort && columns.length ? (
+        <div className="gantt-sort" ref={sortRef}>
+          {columns.map((column) => (
+            <SortButton key={column.key} label={column.label} column={column.key} sort={sort} onSort={onSort} />
+          ))}
+        </div>
+      ) : null}
       <div className="gantt-layout">
-        <div className="gantt-corner">Task</div>
-        <div className="gantt-scale">
+        <div className={`gantt-corner${canSort ? " sortable" : ""}`} onClick={canSort ? () => onSort("name") : undefined}>
+          {canSort ? <SortButton label="Task" column="name" sort={sort} onSort={onSort} /> : "Task"}
+        </div>
+        <div
+          className={`gantt-scale${canSort ? " sortable" : ""}`}
+          onClick={canSort ? () => onSort(timelineSortKey) : undefined}
+          title={canSort ? "Sort by start date" : undefined}
+        >
+          {canSort ? (
+            <SortButton
+              label="Timeline"
+              column={timelineSortKey}
+              sort={sort}
+              onSort={onSort}
+            />
+          ) : null}
           {scale.ticks.map((tick, index) => (
             <span key={`${tick.label}-${index}`} style={{ flex: tick.days }}>{tick.label}</span>
           ))}
@@ -158,15 +231,16 @@ export function Gantt({ rows, today, onOpen, collapsed, onCollapse, selected = [
               <div className="gantt-track">
                 {todayLeft != null ? <i className="gantt-today" style={{ left: `${todayLeft}%` }} /> : null}
                 {bar ? (
-                  <button
-                    type="button"
-                    className={`gantt-bar ${tone}`}
-                    style={{ left: `${bar.left}%`, width: `${bar.width}%` }}
-                    title={`${row.name}: ${fmt(row.start) || "No start"} – ${fmt(row.end) || "No end"}${row.status ? ` · ${row.status}` : ""}`}
-                    onClick={() => onOpen?.(row.id)}
-                  >
-                    <span>{fmt(row.start)} – {fmt(row.end)}</span>
-                  </button>
+                  <GanttBar
+                    row={row}
+                    bar={bar}
+                    tone={tone}
+                    origin={origin}
+                    span={scale.span}
+                    editable={Boolean(onDatesChange)}
+                    onOpen={onOpen}
+                    onDatesChange={onDatesChange}
+                  />
                 ) : <span className="gantt-empty">No dates</span>}
               </div>
             </div>
@@ -174,5 +248,99 @@ export function Gantt({ rows, today, onOpen, collapsed, onCollapse, selected = [
         })}
       </div>
     </div>
+  );
+}
+
+function GanttBar({ row, bar, tone, origin, span, editable, onOpen, onDatesChange }) {
+  const dragRef = useRef(null);
+  const [draft, setDraft] = useState(null);
+  const start = draft?.start || row.start;
+  const end = draft?.end || row.end;
+  const shown = barFor({ start, end }, origin, span) || bar;
+
+  useEffect(() => () => stopDrag(), []);
+
+  function stopDrag() {
+    const drag = dragRef.current;
+    if (!drag) return;
+    window.removeEventListener("pointermove", drag.move);
+    window.removeEventListener("pointerup", drag.stop);
+    window.removeEventListener("pointercancel", drag.stop);
+    dragRef.current = null;
+  }
+
+  function beginDrag(mode, event) {
+    if (!editable) return;
+    const range = rangeOf({ start: row.start, end: row.end });
+    const track = event.currentTarget.closest(".gantt-track");
+    if (!range || !track) return;
+    event.preventDefault();
+    event.stopPropagation();
+    stopDrag();
+    const originX = event.clientX;
+    let moved = false;
+    let next = { start: isoFromDayNumber(range.startDay), end: isoFromDayNumber(range.endDay) };
+
+    function apply(clientX) {
+      if (Math.abs(clientX - originX) > 3) moved = true;
+      if (mode === "move") {
+        const delta = Math.round((clientX - originX) / (track.getBoundingClientRect().width / span));
+        next = {
+          start: isoFromDayNumber(range.startDay + delta),
+          end: isoFromDayNumber(range.endDay + delta),
+        };
+      } else if (mode === "start") {
+        const startDay = Math.min(dayFromPointer(clientX, track, origin, span), range.endDay);
+        next = { start: isoFromDayNumber(startDay), end: isoFromDayNumber(range.endDay) };
+      } else {
+        const endDay = Math.max(dayFromPointer(clientX, track, origin, span), range.startDay);
+        next = { start: isoFromDayNumber(range.startDay), end: isoFromDayNumber(endDay) };
+      }
+      setDraft(next);
+    }
+
+    function move(moveEvent) {
+      apply(moveEvent.clientX);
+    }
+
+    function stop(stopEvent) {
+      apply(stopEvent.clientX);
+      stopDrag();
+      const changed = next.start !== (row.start || "") || next.end !== (row.end || "");
+      setDraft(null);
+      if (moved && changed) onDatesChange(row.id, next);
+      else if (!moved) onOpen?.(row.id);
+    }
+
+    dragRef.current = { move, stop };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+    setDraft(next);
+  }
+
+  return (
+    <button
+      type="button"
+      className={`gantt-bar ${tone}${editable ? " editable" : ""}${draft ? " dragging" : ""}`}
+      style={{ left: `${shown.left}%`, width: `${shown.width}%` }}
+      title={`${row.name}: ${fmt(start) || "No start"} – ${fmt(end) || "No end"}${row.status ? ` · ${row.status}` : ""}`}
+      onClick={editable ? undefined : () => onOpen?.(row.id)}
+      onPointerDown={editable ? (event) => beginDrag("move", event) : undefined}
+    >
+      {editable ? (
+        <i
+          className="gantt-bar-handle start"
+          onPointerDown={(event) => beginDrag("start", event)}
+        />
+      ) : null}
+      <span>{fmt(start)} – {fmt(end)}</span>
+      {editable ? (
+        <i
+          className="gantt-bar-handle end"
+          onPointerDown={(event) => beginDrag("end", event)}
+        />
+      ) : null}
+    </button>
   );
 }

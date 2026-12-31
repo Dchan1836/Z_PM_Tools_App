@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { can, statusClass } from "../format.js";
-import { searchProject, quietAuthError } from "../api.js";
+import { searchProject, suggestSearch, quietAuthError } from "../api.js";
 import { PeopleSelect, Sheet, SortButton, useSort } from "../components/ui.jsx";
+import { createHintIndex, localHints, mergeHints } from "../searchHints.js";
 import { useAppDispatch, useProject, useRun } from "../store/hooks.js";
 import { setScreenContext } from "../store/uiSlice.js";
 
@@ -37,7 +38,7 @@ function taskMatchesSearch(task, filters, userId) {
   if (filters.sites?.length && !filters.sites.includes(task.siteId)) return false;
   if (filters.assignmentStatuses?.length && !filters.assignmentStatuses.includes(task.assignmentStatus)) return false;
   if (filters.text) {
-    const hay = `${task.name} ${task.pillar} ${task.area} ${task.specialty} ${task.ownerName} ${task.status} ${task.siteName}`.toLowerCase();
+    const hay = `${task.name} ${task.pillar} ${task.area} ${task.specialty} ${task.ownerName} ${task.status} ${task.siteName} ${task.systemName || ""} ${task.siteCategory || ""} ${task.hsa || ""}`.toLowerCase();
     if (!hay.includes(String(filters.text).toLowerCase())) return false;
   }
   return true;
@@ -68,6 +69,118 @@ function patchFrom(task, draft) {
     patch.percentComplete = Number(patch.percentComplete);
   }
   return patch;
+}
+
+function SearchBox({ query, setQuery, onSearch, loading, compact, state }) {
+  const [suggestions, setSuggestions] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const [quiet, setQuiet] = useState(() => Boolean(String(query || "").trim()));
+  const seq = useRef(0);
+  const index = useMemo(() => createHintIndex(state), [state]);
+
+  useEffect(() => {
+    const text = query.trim();
+    if (quiet) {
+      setSuggestions([]);
+      setOpen(false);
+      setActive(-1);
+      return undefined;
+    }
+    const instant = localHints(index, text);
+    setSuggestions(instant);
+    setOpen(instant.length > 0);
+    setActive(-1);
+    if (text.length < 2) return undefined;
+    const handle = setTimeout(async () => {
+      const ticket = ++seq.current;
+      try {
+        const payload = await suggestSearch(text, instant);
+        if (ticket !== seq.current) return;
+        const next = mergeHints(instant, payload.suggestions || []);
+        setSuggestions(next);
+        setOpen(next.length > 0);
+      } catch (error) {
+        if (ticket !== seq.current || quietAuthError(error)) return;
+      }
+    }, 420);
+    return () => clearTimeout(handle);
+  }, [query, index, quiet]);
+
+  function choose(text) {
+    setQuiet(true);
+    setQuery(text);
+    setOpen(false);
+    setSuggestions([]);
+    onSearch(text);
+  }
+
+  function onKeyDown(event) {
+    if (!open || !suggestions.length) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActive((current) => (current + 1) % suggestions.length);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActive((current) => (current <= 0 ? suggestions.length - 1 : current - 1));
+    } else if (event.key === "Escape") {
+      setOpen(false);
+      setActive(-1);
+    } else if (event.key === "Enter" && active >= 0) {
+      event.preventDefault();
+      choose(suggestions[active]);
+    }
+  }
+
+  return (
+    <form
+      className="z-search-bar"
+      onSubmit={(event) => {
+        event.preventDefault();
+        setQuiet(true);
+        setOpen(false);
+        onSearch();
+      }}
+    >
+      <div className="z-search-field">
+        <input
+          value={query}
+          onChange={(event) => {
+            setQuiet(false);
+            setQuery(event.target.value);
+          }}
+          onKeyDown={onKeyDown}
+          onFocus={() => { if (!quiet && suggestions.length) setOpen(true); }}
+          placeholder={compact ? "Search the project" : "Search tasks, or ask for a view you can edit"}
+          autoFocus={!compact}
+          autoComplete="off"
+          aria-autocomplete="list"
+          aria-expanded={open}
+        />
+        {open && suggestions.length ? (
+          <ul className="z-search-suggest" role="listbox">
+            {suggestions.map((item, itemIndex) => (
+              <li key={item}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={itemIndex === active}
+                  className={itemIndex === active ? "on" : ""}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => choose(item)}
+                >
+                  {item}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+      <button className="btn navy" type="submit" disabled={loading || !query.trim()}>
+        {loading ? (compact ? "…" : "Searching…") : "Search"}
+      </button>
+    </form>
+  );
 }
 
 export default function Search() {
@@ -210,17 +323,7 @@ export default function Search() {
             <span>Z</span>
             <b>Search</b>
           </div>
-          <form className="z-search-bar" onSubmit={(event) => { event.preventDefault(); runSearch(); }}>
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search tasks, or ask for a view you can edit"
-              autoFocus
-            />
-            <button className="btn navy" type="submit" disabled={loading || !query.trim()}>
-              {loading ? "Searching…" : "Search"}
-            </button>
-          </form>
+          <SearchBox query={query} setQuery={setQuery} onSearch={runSearch} loading={loading} state={state} />
           <div className="z-search-examples">
             {EXAMPLES.map((example) => (
               <button key={example} type="button" className="z-search-chip" onClick={() => runSearch(example)}>
@@ -231,19 +334,12 @@ export default function Search() {
         </div>
       ) : (
         <>
-          <form className="z-search-top" onSubmit={(event) => { event.preventDefault(); runSearch(); }}>
+          <div className="z-search-top">
             <button type="button" className="z-search-mini" onClick={() => { setSubmitted(""); setResult(null); setError(""); setNotice(""); }}>
               <span>Z</span> Search
             </button>
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search the project"
-            />
-            <button className="btn navy" type="submit" disabled={loading || !query.trim()}>
-              {loading ? "…" : "Search"}
-            </button>
-          </form>
+            <SearchBox query={query} setQuery={setQuery} onSearch={runSearch} loading={loading} compact state={state} />
+          </div>
 
           {error ? <div className="banner error">{error}</div> : null}
           {notice ? <div className="banner ok">{notice}</div> : null}
